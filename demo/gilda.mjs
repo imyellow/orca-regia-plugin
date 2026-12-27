@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -19,26 +19,30 @@ function simula(scenario, caseBot, immagine) {
   ]
   const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
   const ricco = ['mixed', 'busy'].includes(scenario)
+  // `readme`: the English cast of the pictures in README.md. No message is sent until `__post(from, to)` says so.
+  const leggimi = scenario === 'readme'
+  const posta = []
+  const richieste = { Atlas: 'Split the release work and keep the queue moving', Sage: 'Review pull request 214' }
   const modelli = [['Codex', 'gpt-6.3-astra'], ['Claude Code', 'claude-sonnet-5-6'], ['Gemini', 'gemini-flash'], ['Claude Code', 'claude-opus-5-6']]
   const sessione = i => 'd0000000-0000-4000-8000-' + String(i).padStart(12, '0')
   function agente(i, stato, nome = lavori[i % lavori.length]) {
     const [tipo, modello] = modelli[i % modelli.length]
-    const subAttivi = scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
+    const subAttivi = leggimi ? (i === 2 ? 3 : 0) : scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
     const contestoPct = (i * 13 + 17) % 100
     return {
       nome, stato, bot: false, scheda: nome, agente: tipo, modello, sforzo: i % 2 ? 'high' : 'medium',
-      dettaglio: '**' + nome + '** · ' + ['第一阶段', '第二阶段', '第三阶段'][i % 3],
+      dettaglio: '**' + nome + '** · ' + (leggimi ? ['Reading the spec', 'Writing the change', 'Running the tests'] : ['第一阶段', '第二阶段', '第三阶段'])[i % 3],
       domanda: stato === 'aspetta te' ? '是否继续下一步？' : '',
       da: inizio - (i + 1) * 37000, daSecondi: null, inSfondo: i % 4 === 1,
       contesto: contestoPct * 2000, finestra: 200000, contestoPct, cacheScade: null,
       ruolo: 'worker', inOrca: true, terminale: 'term_gilda_' + i, cartella: '~/demo/sede-' + i,
       tocca: [], subAttivi, subConclusi: 0,
-      sub: Array.from({ length: subAttivi }, (_, j) => ({ cosa: nome + ' #' + (j + 1), modello }))
+      sub: Array.from({ length: subAttivi }, (_, j) => ({ cosa: leggimi ? ['Explore', 'Tests', 'Limits'][j] : nome + ' #' + (j + 1), modello }))
     }
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -49,7 +53,7 @@ function simula(scenario, caseBot, immagine) {
     nome, id: 'demo-' + i, bot: bot.slice(i * 3, i * 3 + 3).map(b => b.id), origine: 'manuale'
   })) : bot.length ? [{ id: 'demo', nome: 'Meridiana', bot: bot.map((b) => b.id), origine: 'auto' }] : []
   const casa = () => progetto('Bots', bot.map((b, i) => ({
-    ...agente(100 + i, scenario === 'user' && !i ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
+    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3].includes(i)) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
     cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
   })))
   const voci = [], scelte = {}
@@ -68,9 +72,29 @@ function simula(scenario, caseBot, immagine) {
     voci.push({ ...item, uid: bot[0].id + ':' + item.uid, bot: bot[0].nome, da: item.ultimaAttivita, chi: '',
       priorita: 1, conPallino: true, progetto: 'Aurora', testo: item.titolo, scadenza: null, conOra: false, nato: inizio, oggi: false })
   }
+  if (leggimi) {
+    const chiede = 'The limit is per key, not per IP. Accept it?'
+    const item = {
+      uid: 'demo-6', numero: 6, titolo: 'Review the rate limit pull request', stato: 'needs_you', consegne: [],
+      ultimaAttivita: inizio - 180000, chat: bot[4].chatHome.id,
+      domanda: { evento: 'event-6', chiede, contesto: 'One question on the rate limit design before I approve.', domande: [
+        { chiede, multi: false, consigliata: 0, opzioni: ['Accept', 'Ask for per-IP too'].map(etichetta => ({ etichetta, dettaglio: '' })) }
+      ] }
+    }
+    bot[4].item.push(item)
+    voci.push({ ...item, uid: bot[4].id + ':' + item.uid, bot: bot[4].nome, da: item.ultimaAttivita, chi: '',
+      priorita: 1, conPallino: false, progetto: 'Orbit API', testo: item.titolo, scadenza: null, conOra: false, nato: inizio, oggi: false })
+  }
   let giro = 0
   function progetti() {
     switch (scenario) {
+      case 'readme': {
+        const a = (i, stato, nome) => agente(i, stato, nome)
+        return [casa(),
+          progetto('orbit-api', [a(1, 'al lavoro', 'Rate limits'), a(2, 'al lavoro', 'Load test'), a(5, 'finito', 'Changelog check')]),
+          progetto('field-notes', [a(3, 'al lavoro', 'Offline sync'), a(4, 'al lavoro', 'Release notes')]),
+          progetto('lumen-web', [a(6, 'al lavoro', 'Pricing page copy'), a(7, 'fermo', 'Icon audit')])]
+      }
       case 'empty': return [progetto('Archivio', [])]
       case 'one': return [progetto('Faro', [agente(0, 'al lavoro')])]
       case 'many': {
@@ -120,6 +144,8 @@ function simula(scenario, caseBot, immagine) {
 
   const preferenze = { team: squadra, invioScelte: ricco ? { suo: true } : null }
   function capoDi(i) {
+    // Atlas sent five agents out; Nova sent one.
+    if (leggimi) return [1, 2, 3, 4, 6].includes(i) ? sessione(100) : i === 5 ? sessione(103) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
     if (!ricco && scenario !== 'many' && scenario !== 'live') return null
     // Include a malformed cycle alongside a real two-level dispatch.
@@ -155,21 +181,22 @@ function simula(scenario, caseBot, immagine) {
       const fine = finito || errore || veglia ? inizio - 5000 : null
       return {
         sessione: id, capo: capoDi(i), aiutanti, chiavi: [a.terminale || id, 'orca_session_id:' + id], modello: a.modello, sforzo: a.sforzo,
-        contesto: a.contesto, richiesta: a.nome, strumento: attivo && !veglia ? { nome: 'Read', cosa: 'catalogue.csv' } : null,
+        contesto: a.contesto, richiesta: leggimi ? richieste[a.nome] || 'Carry on with ' + a.nome.toLowerCase() : a.nome, strumento: attivo && !veglia ? { nome: 'Read', cosa: 'catalogue.csv' } : null,
         turno: a.stato === 'fermo' ? null : { da: a.da, fine, esito: finito || veglia ? 'riuscito' : errore ? 'fallito' : 'corso' },
         nonLetto: finito || errore, domande, risponde: true,
-        todo: attivo && !veglia ? { fatti: 2, totale: 5, ora: '校验观测数据' } : null,
+        todo: attivo && !veglia ? { fatti: 2, totale: 5, ora: leggimi ? 'Checking the results' : '校验观测数据' } : null,
         pr: ricco && a.terminale === 'term_gilda_0' ? { numero: 42, titolo: 'Aurora', stato: 'open', controlli: 'passing', url: 'https://example.org/pull/42' } : null
       }
     })
     // Ogni sei secondi qualcuno scrive davvero a qualcuno: chi lavora al suo capo, o il capo a lui, o un sub-agente a chi l'ha chiamato.
+    if (leggimi) return { quando: Date.now(), agenti, posta: posta.slice() }
     const giri = Math.floor((Date.now() - inizio) / 6000), coppie = agenti.filter(a => a.capo).map(a => [a.sessione, a.capo])
     for (const a of agenti) for (const x of a.aiutanti) if (x.tipo === 'agente') coppie.push([a.sessione + '/' + x.id, a.sessione])
-    const posta = coppie.length && !location.search.includes('muti') ? Array.from({ length: Math.min(giri, 10) }, (_, k) => {
+    const scambi = coppie.length && !location.search.includes('muti') ? Array.from({ length: Math.min(giri, 10) }, (_, k) => {
       const n = giri - k, [da, a] = coppie[(n * 5) % coppie.length]
       return { id: 'm' + n, da: n % 3 ? da : a, a: n % 3 ? a : da, quando: inizio + n * 6000 }
     }) : []
-    return { quando: Date.now(), agenti, posta }
+    return { quando: Date.now(), agenti, posta: scambi }
   }
   function quadro() {
     const quando = Date.now(), stanze = progetti()
@@ -217,6 +244,11 @@ function simula(scenario, caseBot, immagine) {
   }
   const aggiornamenti = eventi()
   globalThis.__apri = []
+  // One real-looking message between two of the `readme` agents (100+ are the bots), and the panel is told to read again.
+  globalThis.__post = (da, a) => {
+    posta.push({ id: 'r' + (posta.length + 1), da: sessione(da), a: sessione(a), quando: Date.now() })
+    aggiornamenti.invia({ quando: Date.now() })
+  }
   globalThis.__inviati = []
   const ricevute = new Set()
   function risposta(nome, dati) {
