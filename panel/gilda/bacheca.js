@@ -113,7 +113,7 @@ const bozze = new Map()
 function bozza(r) {
   const id = chiaveBozza(r)
   let b = bozze.get(id)
-  if (!b) bozze.set(id, (b = { passo: 0, giro: 0, firma: null, aperto: false, scelte: new Map(), testi: new Map(), esiti: new Map(), viste: new Set() }))
+  if (!b) bozze.set(id, (b = { passo: 0, giro: 0, firma: null, aperto: false, scelte: new Map(), fatte: new Map(), testi: new Map(), esiti: new Map(), viste: new Set() }))
   allinea(b, r)
   return b
 }
@@ -124,16 +124,37 @@ const inCorso = (b) => [...b.esiti.values()].some((e) => e.stato === 'invio')
 /** This question has its answer: sent from here, or before. */
 const risposta = (e) => e?.stato === 'inviata' || e?.stato === 'gia'
 const finita = (b, r) => Array.from({ length: quanti(r) }, (_, i) => risposta(b.esiti.get(i))).every(Boolean)
+/** The options of a question that did go out, in order: those the worker remembers and those this page knows of (`fatte`). */
+const mandate = (b, r, qi) => [...new Set([...(r.inviate?.[qi]?.scelte || []), ...(b.fatte.get(qi) || [])])].sort((x, y) => x - y)
+/** These options of a question that takes several are out: they stop being ticked, and are never sent again. */
+function segnaFatte(b, qi, fatte) {
+  if (!fatte.length) return
+  b.fatte.set(qi, new Set([...(b.fatte.get(qi) || []), ...fatte]))
+  for (const o of fatte) b.scelte.get(qi)?.delete(o)
+}
+/**
+ * The option in doubt did arrive. Only that one: what was to leave after it never did, so it stays ticked and waits for
+ * the person to press again. With nothing left the question has its answer.
+ */
+function arrivataUna(b, r, qi, e) {
+  segnaFatte(b, qi, [e.quale])
+  const fuori = mandate(b, r, qi)
+  if (e.carico.scelte.some((o) => !fuori.includes(o))) b.esiti.delete(qi)
+  else b.esiti.set(qi, { ...e, stato: 'inviata', quando: Date.now(), detto: etichette(lista(r.quesiti)[qi], fuori) })
+  // The button to send the others comes up near the pointer: a click meant for "It arrived" must not land on it.
+  for (const v of b.viste) v.fermaFino = Date.now() + 400
+}
 /** La stessa richiesta con un'altra domanda: le scelte di prima non valgono più. Il testo scritto resta. */
 function allinea(b, r) {
   const firma = JSON.stringify([r.tipo, r.chiave, r.titolo, r.contesto, r.quesiti, r.item?.evento, r.tipo === 'attesa' ? r.da : null])
-  if (b.firma !== null && b.firma !== firma) { b.scelte.clear(); b.esiti.clear(); b.passo = 0 }
+  if (b.firma !== null && b.firma !== firma) { b.scelte.clear(); b.fatte.clear(); b.esiti.clear(); b.passo = 0 }
   b.firma = firma
   b.passo = Math.min(b.passo, quanti(r) - 1)
   // What the worker remembers as sent did go out, from any window: it wins over a failure or a doubt of this one.
   // Where several options can be chosen the others can still go: `controlli` marks the sent ones.
   for (const [i, s] of Object.entries(r.inviate || {})) {
-    const qi = Number(i), q = lista(r.quesiti)[qi], stato = b.esiti.get(qi)?.stato
+    const qi = Number(i), q = lista(r.quesiti)[qi], e = b.esiti.get(qi), stato = e?.stato
+    if (q.multi && stato === 'forse' && s.scelte.includes(e.quale)) arrivataUna(b, r, qi, e)
     if (q.multi || stato === 'invio' || risposta({ stato })) continue
     b.esiti.set(qi, { stato: 'inviata', quando: s.quando, detto: etichette(q, s.scelte), carico: { scelte: s.scelte, testo: '' } })
   }
@@ -146,7 +167,8 @@ function conserva(richieste, orfana, ora) {
     if (b.assente != null && ora - b.assente >= 30 * 60000) { bozze.delete(id); continue }
     if (vive.has(id)) { b.assente = null; allinea(b, vive.get(id)); continue }
     if (inCorso(b)) continue
-    if (![...b.testi.values()].some(frase)) { bozze.delete(id); continue }
+    // Nor do they forget a send in doubt, or which of several options went out: it could be sent twice.
+    if (![...b.testi.values()].some(frase) && !b.fatte.size && ![...b.esiti.values()].some((e) => e.stato === 'forse')) { bozze.delete(id); continue }
     b.assente ??= ora
     assenti.push([id, b.assente])
   }
@@ -203,7 +225,7 @@ export class Risposta {
       this.passi.hidden = n < 2
       if (n > 1) ridisegna(this.passi, this.navigatore(n, qi), this.domanda)
       ridisegna(this.corpo, this.controlli(q, qi, e, this.tardi(e)), this.libera ? null : this.domanda, altra)
-      const detto = e ? { invio: T.invio, inviata: T.inviata, gia: T.gia + ': ' + (e.detto || '') + '. ' + T.giaDice, forse: T.forse + '. ' + T.forseDice, errore: T.errore + ': ' + (e.motivo || T.senzaMotivo), copiata: T.copiata, spento: T.spento }[e.stato] : ''
+      const detto = e ? { invio: T.invio, inviata: T.inviata, gia: T.gia + ': ' + (e.detto || '') + '. ' + T.giaDice, forse: [T.forse, this.inDubbio(q, e), T.forseDice].filter(Boolean).join(' '), errore: [T.errore, this.inDubbio(q, e)].filter(Boolean).join(' ') + ': ' + (e.motivo || T.senzaMotivo), copiata: T.copiata, spento: T.spento }[e.stato] : ''
       if (e || this.voce.textContent) scrivi(this.voce, detto || '')
     } else if (this.area && this.area !== document.activeElement && this.area.value !== (b.testi.get(qi) || '')) this.area.value = b.testi.get(qi) || ''
     this.segna()
@@ -212,7 +234,7 @@ export class Risposta {
   /** Tutto quello che, cambiando, fa rifare i comandi. Quello che si scrive e si spunta non c'è. */
   impronta() {
     const { b, r } = this
-    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, Boolean(r.apri), b.passo, r.quesiti, r.inviate, this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
+    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, Boolean(r.apri), b.passo, r.quesiti, r.inviate, [...b.fatte].map(([i, s]) => [i, ...s]), this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
   }
   /** Si ricomincia a scrivere: la nota dell'invio di prima se ne va, senza rifare la casella (chi scrive in cinese sta componendo). */
   dimentica(qi) {
@@ -227,11 +249,16 @@ export class Risposta {
     const m = this.corpo.querySelector('.gr-manda')
     if (!m || b.esiti.get(b.passo)?.stato === 'invio') return
     const multi = m.dataset.multi !== undefined
-    if (multi) scrivi(m, t.risposta.mandaN(scelte.size))
-    m.setAttribute('aria-disabled', String(multi ? !scelte.size : !frase(b.testi.get(b.passo))))
+    const n = multi ? this.daMandare(b.passo, [...scelte]).length : 0
+    if (multi) scrivi(m, t.risposta.mandaN(n))
+    m.setAttribute('aria-disabled', String(multi ? !n : !frase(b.testi.get(b.passo))))
   }
   /** Already sent, among the options of a question that takes more than one. */
-  mandata(qi, i) { return Boolean(this.r.inviate?.[qi]?.scelte.includes(i)) }
+  mandata(qi, i) { return mandate(this.b, this.r, qi).includes(i) }
+  /** What is left to send of these options, in order. */
+  daMandare(qi, scelte) { return scelte.filter((i) => !this.mandata(qi, i)).sort((x, y) => x - y) }
+  /** The option an outcome is about, where several leave one after the other. */
+  inDubbio(q, e) { return q?.multi && Number.isInteger(e?.quale) ? '“' + etichette(q, [e.quale]) + '”' : '' }
   navigatore(n, qi) {
     const T = this.t.risposta, vai = (i) => () => { this.b.passo = i; avvisa(this.b) }
     const gemme = Array.from({ length: n }, (_, i) => el('i', { class: (i === qi ? 'qui ' : '') + (risposta(this.b.esiti.get(i)) ? 'fatta' : '') }))
@@ -273,10 +300,11 @@ export class Risposta {
         ...(q.multi ? { role: 'checkbox', 'aria-checked': 'false' } : {}),
         onclick: () => pagina === this.pagina && (q.multi ? this.tocca(qi, i) : this.clic(qi, { scelte: [i], testo: '' }))
       }, el('i', { class: 'gr-gemma', 'aria-hidden': 'true' }), this.scritta(o, q.consigliata === i)))))
-      if (q.multi && r.inviate?.[qi]) pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata + ': ' + etichette(q, r.inviate[qi].scelte)))
+      const fuori = q.multi ? mandate(b, r, qi) : []
+      if (fuori.length) pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata + ': ' + etichette(q, fuori)))
     } else pezzi.push(this.casella(qi, forse, invio))
-    if (forse) return [...pezzi, ...this.dubbio(qi, e)]
-    if (e?.stato === 'errore') pezzi.push(el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.errore), ' ', e.motivo || T.senzaMotivo), el('button', { class: 'g-filo', 'data-k': 'riprova', onclick: () => pagina === this.pagina && this.clic(qi, e.carico) }, T.riprova)))
+    if (forse) return [...pezzi, ...this.dubbio(q, qi, e)]
+    if (e?.stato === 'errore') pezzi.push(el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.errore), ' ', this.inDubbio(q, e), ' ', e.motivo || T.senzaMotivo), el('button', { class: 'g-filo', 'data-k': 'riprova', onclick: () => pagina === this.pagina && this.clic(qi, e.carico) }, T.riprova)))
     if (e?.stato === 'copiata') pezzi.push(el('div', { class: 'gr-nota bene' }, T.copiata))
     if (e?.stato === 'inviata') pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata))
     const scrive = r.modo === 'messaggio', multi = r.modo === 'scelta' && q.multi
@@ -287,15 +315,17 @@ export class Risposta {
     return pezzi
   }
   /** Orca did not say how it ended: only the person can look in the chat and tell. Until then nothing goes out again. */
-  dubbio(qi, e) {
+  dubbio(q, qi, e) {
     const { b, pagina } = this, T = this.t.risposta, se = (fa) => () => { if (pagina === this.pagina && Date.now() >= this.fermaFino && b.esiti.get(qi) === e) fa() }
+    const resto = q?.multi ? this.daMandare(qi, e.carico.scelte).filter((o) => o !== e.quale) : []
     const arrivata = () => {
       b.giro++
-      b.esiti.set(qi, { ...e, stato: 'inviata', quando: Date.now() })
+      if (q?.multi) arrivataUna(b, this.r, qi, e)
+      else b.esiti.set(qi, { ...e, stato: 'inviata', quando: Date.now() })
       if (frase(b.testi.get(qi)) === frase(e.detto)) b.testi.delete(qi)
       avvisa(b)
     }
-    return [el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.forse), ' ', T.forseDice)),
+    return [el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.forse), ' ', this.inDubbio(q, e), ' ', T.forseDice, resto.length ? ' ' + T.forseResto(etichette(q, resto)) : null)),
       el('div', { class: 'gr-azioni' }, this.tastoChat(false),
         el('button', { class: 'g-tasto piano', 'data-k': 'arrivata', onclick: se(arrivata) }, T.arrivata),
         el('button', { class: 'g-tasto piano', 'data-k': 'rimanda', onclick: se(() => this.spedisci(qi, { ...e.carico, conferma: true })) }, T.rimanda))]
@@ -339,7 +369,7 @@ export class Risposta {
     b.scelte.set(qi, s)
     for (const v of b.viste) v.segna()
   }
-  spedisciScelte(qi) { const s = this.b.scelte.get(qi); if (s?.size) this.clic(qi, { scelte: [...s].sort((x, y) => x - y), testo: '' }) }
+  spedisciScelte(qi) { const scelte = this.daMandare(qi, [...(this.b.scelte.get(qi) || [])]); if (scelte.length) this.clic(qi, { scelte, testo: '' }) }
   spedisciTesto(qi) { const s = frase(this.b.testi.get(qi)); if (s) this.clic(qi, { scelte: [], testo: s }) }
   clic(qi, carico) { if (Date.now() >= (this.fermaFino || 0)) this.spedisci(qi, carico) }
   /** Una volta sola: finché parte, e dopo che è partita, gli altri clic non fanno niente. */
@@ -348,6 +378,8 @@ export class Risposta {
     if (!b || this.sparita || b.passo !== qi || r.modo === 'apri') return
     const prima = b.esiti.get(qi)?.stato
     if (prima === 'invio' || (prima === 'forse' && !carico.conferma) || (risposta({ stato: prima }) && !this.libera)) return
+    const q = lista(r.quesiti)[qi]
+    if (q?.multi) carico = { ...carico, scelte: this.daMandare(qi, carico.scelte) }
     const invio = { stato: 'invio', scelte: carico.scelte }
     b.esiti.set(qi, invio)
     avvisa(b)
@@ -355,7 +387,9 @@ export class Risposta {
     try { x = await this.manda(r, { q: qi, ...carico, giro: b.giro }) } catch (err) { x = { stato: 'errore', motivo: frase(err?.message) } }
     if (b.esiti.get(qi) !== invio) return
     const stato = ['inviata', 'gia', 'forse', 'copiata', 'spento'].includes(x?.stato) ? x.stato : 'errore'
-    b.esiti.set(qi, { stato, motivo: frase(x?.motivo), carico, quando: Date.now(), detto: frase(x?.detto) || carico.testo || etichette(lista(r.quesiti)[qi], carico.scelte) })
+    if (q?.multi) segnaFatte(b, qi, lista(x?.fatte))
+    const dette = q?.multi && stato === 'inviata' ? [...new Set([...mandate(b, r, qi), ...carico.scelte])].sort((x, y) => x - y) : carico.scelte
+    b.esiti.set(qi, { stato, motivo: frase(x?.motivo), quale: x?.quale, carico, quando: Date.now(), detto: frase(x?.detto) || carico.testo || etichette(q, dette) })
     if (stato === 'inviata') {
       if (frase(b.testi.get(qi)) === carico.testo) b.testi.delete(qi)
       // Più domande: si passa alla prima ancora senza risposta.

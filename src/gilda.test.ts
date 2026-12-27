@@ -1473,6 +1473,141 @@ test('a choice the worker or the page lost sight of asks before it goes again', 
   assert.ok(tasto(v, 'riprova'))
 })
 
+/** Three options to send together. The worker remembers what went out, as the real one does; `come` says how a send of an option ends, once. */
+function trePezzi(nome: string, come: Record<number, 'forse' | 'errore'>) {
+  const r = quesito(nome, { quesiti: [{ testo: 'Which?', multi: true, consigliata: null, opzioni: ['Aa', 'Bb', 'Cc'].map(etichetta => ({ etichetta, dettaglio: '' })) }] })
+  const chieste: number[] = [], partite = new Set<number>()
+  const u = ufficio([r], { scelta: async ({ o }) => {
+    if (partite.has(o)) return { stato: 'inviata', o, gia: true }
+    chieste.push(o)
+    const male = come[o]
+    delete come[o]
+    if (male) return { stato: 'errore', motivo: male === 'forse' ? 'Orca did not answer in time. ' + FORSE : 'Refused. Nothing was sent.' }
+    partite.add(o)
+    return { stato: 'inviata', o }
+  } })
+  return { r, chieste, u, v: u.vista() }
+}
+const spuntate = (v: any) => [0, 1, 2].filter(i => tasto(v, 'o:' + i)?.getAttribute('aria-checked') === 'true' && !tasto(v, 'o:' + i).getAttribute('aria-disabled'))
+const spente = (v: any) => [0, 1, 2].filter(i => tasto(v, 'o:' + i)?.getAttribute('aria-disabled') === 'true')
+
+test('several options, one with an unknown outcome: "It arrived" is about that one, and the others wait for another press', async t => {
+  pagina(t)
+  const nomi = ['Aa', 'Bb', 'Cc']
+  for (const k of [0, 1, 2]) {
+    const { r, chieste, v } = trePezzi('arrived-' + k, { [k]: 'forse' }), prima = [0, 1, 2].slice(0, k), dopo = [0, 1, 2].slice(k + 1)
+    v.mostra(r, 'en')
+    t.mock.timers.tick(500)
+    for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+    await premi(v, 'manda')
+    assert.deepEqual(chieste, [...prima, k])
+    // It says which one is in doubt, which went out and which did not leave.
+    const nota = v.corpo.querySelector('.gr-nota.errore').textContent
+    assert.match(nota, new RegExp('did not confirm it.*' + nomi[k] + '.*may have arrived'))
+    assert.equal(/Not sent yet: (.*?)\./.exec(nota)?.[1] ?? '', dopo.map(i => nomi[i]).join(', '))
+    assert.equal(v.corpo.querySelector('.gr-nota.bene')?.textContent ?? '', prima.length ? 'Sent: ' + prima.map(i => nomi[i]).join(', ') : '')
+    await premi(v, 'arrivata')
+    assert.deepEqual(chieste, [...prima, k], 'nothing leaves by itself')
+    if (dopo.length) {
+      assert.doesNotMatch(v.corpo.textContent, new RegExp('Sent[^.]*' + nomi[dopo[0]] + '.*pick it up'))
+      assert.deepEqual([spuntate(v), spente(v)], [dopo, [...prima, k]])
+      // The second click of a double click does not send them either.
+      await premi(v, 'manda')
+      assert.deepEqual(chieste, [...prima, k])
+      t.mock.timers.tick(400)
+      await premi(v, 'manda')
+    }
+    assert.deepEqual(chieste, [0, 1, 2])
+    assert.match(v.corpo.textContent, /^SentAa, Bb, Cc/)
+  }
+})
+
+test('several options, one with an unknown outcome: "Not there, send again" sends it and those left, never the ones that went out', async t => {
+  pagina(t)
+  for (const k of [0, 1, 2]) {
+    const { r, chieste, u, v } = trePezzi('again-' + k, { [k]: 'forse' }), dopo = [0, 1, 2].slice(k + 1)
+    const passate: number[][] = [], vera = u.g.rispondi
+    u.azioni.rispondi = (x: any) => { passate.push(x.scelte); return vera.call(u.g, x) }
+    v.mostra(r, 'en')
+    t.mock.timers.tick(500)
+    for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+    await premi(v, 'manda')
+    await premi(v, 'rimanda')
+    assert.deepEqual(passate, [[0, 1, 2], [k, ...dopo]])
+    assert.deepEqual(chieste, [...[0, 1, 2].slice(0, k), k, k, ...dopo])
+    assert.match(v.corpo.textContent, /^SentAa, Bb, Cc/)
+  }
+})
+
+test('several options, one refused: what went out is marked, and Try again sends only the rest', async t => {
+  pagina(t)
+  const nomi = ['Aa', 'Bb', 'Cc']
+  for (const k of [0, 1, 2]) {
+    const { r, chieste, v } = trePezzi('refused-' + k, { [k]: 'errore' }), prima = [0, 1, 2].slice(0, k), dopo = [0, 1, 2].slice(k + 1)
+    v.mostra(r, 'en')
+    t.mock.timers.tick(500)
+    for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+    await premi(v, 'manda')
+    assert.match(v.corpo.querySelector('.gr-nota.errore').textContent, new RegExp('Not sent.*' + nomi[k] + '.*Refused'))
+    assert.deepEqual([spuntate(v), spente(v)], [[k, ...dopo], prima])
+    await premi(v, k === 1 ? 'manda' : 'riprova')
+    assert.deepEqual(chieste, [...prima, k, k, ...dopo])
+    assert.match(v.corpo.textContent, /^SentAa, Bb, Cc/)
+  }
+  // A doubt and then a refusal, in the same batch.
+  const { r, chieste, v } = trePezzi('both', { 0: 'forse', 1: 'errore' })
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+  await premi(v, 'manda')
+  await premi(v, 'arrivata')
+  t.mock.timers.tick(400)
+  await premi(v, 'manda')
+  assert.deepEqual(chieste, [0, 1])
+  assert.deepEqual([spuntate(v), spente(v)], [[1, 2], [0]])
+  await premi(v, 'riprova')
+  assert.deepEqual(chieste, [0, 1, 1, 2])
+  assert.match(v.corpo.textContent, /^SentAa, Bb, Cc/)
+})
+
+test('a doubt about one of several options ends by itself when the worker says that it went out', async t => {
+  pagina(t)
+  const { r, chieste, u, v } = trePezzi('told', { 0: 'forse' })
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  await premi(v, 'o:0')
+  await premi(v, 'o:2')
+  await premi(v, 'manda')
+  assert.ok(tasto(v, 'arrivata'))
+  u.g.s.richieste = [{ ...r, inviate: { 0: { scelte: [0], quando: 1 } } }]
+  v.mostra(u.g.s.richieste[0], 'en')
+  assert.equal(tasto(v, 'arrivata'), null)
+  assert.deepEqual([spuntate(v), spente(v)], [[2], [0]])
+  // The click was on its way to "It arrived": it must not send the other one.
+  await premi(v, 'manda')
+  assert.deepEqual(chieste, [0])
+  t.mock.timers.tick(400)
+  await premi(v, 'manda')
+  assert.deepEqual(chieste, [0, 2])
+})
+
+test('a request that goes away for a moment comes back with its doubt, and with what went out', async t => {
+  pagina(t)
+  const { r, chieste, v } = trePezzi('blink', { 1: 'forse' }), altra = messaggio('other')
+  const b = Object.assign(Object.create(Bacheca.prototype), { richieste: [altra], id: altra.id, visti: new Set([altra.id]), disegna() {} })
+  const sparisce = () => { v.mostra(altra, 'en'); b.mostra([altra], { ora: Date.now() }); v.mostra(r, 'en'); t.mock.timers.tick(400) }
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+  await premi(v, 'manda')
+  sparisce()
+  assert.ok(tasto(v, 'arrivata'))
+  await premi(v, 'arrivata')
+  sparisce()
+  assert.deepEqual([spuntate(v), spente(v)], [[2], [0, 1]])
+  assert.deepEqual(chieste, [0, 1])
+})
+
 test('a request that has just appeared, or come back, ignores the click meant for what was there before', async t => {
   pagina(t)
   let chieste = 0

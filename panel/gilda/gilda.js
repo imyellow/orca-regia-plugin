@@ -302,20 +302,23 @@ export class Gilda {
     }
     if (r.modo !== 'scelta' || !r.item) return { stato: 'errore', motivo: this.T.risposta.soloLi }
     // Più scelte partono una alla volta, come nella coda: Orca le riceve ognuna col suo nome.
+    // `fatte` are those that did go out, `quale` the one that stopped the rest: Orca refused it, or never said how it ended.
     let partite = 0
+    const fatte = []
     for (const o of scelte) {
       const ora = this.s.richieste.find(x => x.id === r.id)
       if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid ||
-        JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita }
+        JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita, fatte }
       let x
       try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
-      if (x?.stato === 'spento') return { stato: 'spento' }
-      if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse' } : { stato: 'errore', motivo: x?.motivo } }
+      if (x?.stato === 'spento') return { stato: 'spento', fatte }
+      if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse', fatte, quale: o } : { stato: 'errore', motivo: x?.motivo, fatte, quale: o } }
       if (!x.gia) partite++
       // Answered before, from here or from the Queue: the option that went out is `x.o`, not the one just pressed.
       else if (Number.isInteger(x.o) && x.o !== o) return { stato: 'gia', detto: r.quesiti[q]?.opzioni[x.o]?.etichetta }
+      fatte.push(o)
     }
-    return partite ? this.consegnata({ stato: 'inviata' }, r.chiave) : { stato: 'inviata' }
+    return partite ? this.consegnata({ stato: 'inviata', fatte }, r.chiave) : { stato: 'inviata', fatte }
   }
   /** Partita davvero: in scena una colomba la porta a chi la aspettava. */
   consegnata(x, chiave) { if (x.stato === 'inviata') this.teatro?.posta(chiave); return x }
