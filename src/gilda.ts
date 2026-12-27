@@ -25,8 +25,12 @@ type Messaggio = { id: string; da: string; a: string; quando: number }
 type Extra = { quando: number; agenti: ExtraAgente[]; posta: Messaggio[] }
 /** A sub-agent seen at work. Orca drops it from the list the moment it ends: `via` is when, `reso` whether it left an answer. */
 type Visto = { sessione: string; sigla: string; voce: ExtraAgente['aiutanti'][number]; via: number | null; reso: boolean }
-type Esito = { stato: 'inviata' } | { stato: 'errore'; motivo: string }
-type Invio = { sessione: string; testo: string; richiesta: string }
+/**
+ * `errore`: nothing was sent. `gia`: this number already sent another text, the one in `testo`, and not this one.
+ * `forse`: Orca never said how the send of `testo` ended; it goes again only with `conferma`.
+ */
+type Esito = { stato: 'inviata' } | { stato: 'gia' | 'forse'; testo: string } | { stato: 'errore'; motivo: string }
+type Invio = { sessione: string; testo: string; richiesta: string; conferma?: boolean }
 type Opzioni = {
   cli?: (args: string[]) => Promise<Json>
   eseguibile?: () => Promise<string>
@@ -49,6 +53,10 @@ const locale = (x: Json) => (!x.hostId || x.hostId === 'local') && (!x.host || x
 function json(s: string): Json {
   try { return JSON.parse(s) || {} } catch { return {} }
 }
+
+/** Orca said no, or the CLI never started: nothing was sent. After any other error the message may have arrived. */
+class Rifiuto extends Error {}
+const rifiutato = (e: Json) => e.data?.effectsApplied === false || e.data?.requestSent === false || str(e.message).includes('Nothing was sent.')
 
 function turno(t: Json): Turno | null {
   const da = num(t.startedAt), fine = num(t.completedAt)
@@ -248,8 +256,8 @@ async function localeExtra(file: string, agenti: ExtraAgente[], leggi: ReturnTyp
 }
 
 type Cli = NonNullable<Opzioni['cli']>
-async function operai(cli: Cli, avvii: Map<string, Json>, cursori: string[]) {
-  const visti = new Set<string>(), lavori: Promise<Json>[] = []
+async function operai(cli: Cli, avvii: Map<string, Json>, cursori: string[], ora: number) {
+  const visti = new Set<string>(), lavori: Json[] = [], daChiedere: string[] = []
   const vivi = new Set<string>()
   // Prefetch likely pages in parallel, but follow only this round's cursor
   // chain. If a dispatch shifts a page boundary, discard the speculative page.
@@ -268,20 +276,10 @@ async function operai(cli: Cli, avvii: Map<string, Json>, cursori: string[]) {
       const id = w.dispatchId
       if (vivi.has(id)) continue
       vivi.add(id)
-      // Each dispatch has one launch. Cache only its identity and settings,
-      // never the full response (which can contain conversation text).
+      lavori.push(w)
+      // Each dispatch has one launch: once known in full it is never asked again, otherwise once a minute.
       const noto = avvii.get(id)
-      if (noto) lavori.push(Promise.resolve({ w, ...noto }))
-      else lavori.push(cli(['orchestration', 'worker-show', '--dispatch', id, '--full']).then(d => {
-        const start = d.worker?.startOptions
-        const lancio = {
-          pane: str(d.dispatch?.assigneePaneKey),
-          modello: str(start?.runtime?.model || start?.launch?.effective?.model),
-          sforzo: str(start?.runtime?.effort || start?.launch?.effective?.effort)
-        }
-        if (lancio.pane && lancio.modello && lancio.sforzo) avvii.set(id, lancio)
-        return { w, ...lancio }
-      }).catch(() => ({ w })))
+      if (!noto || (!(noto.pane && noto.modello && noto.sforzo) && ora - noto.chiesto >= 60000)) daChiedere.push(id)
     }
     visti.add(cursor)
     cursor = str(r?.nextCursor)
@@ -289,7 +287,22 @@ async function operai(cli: Cli, avvii: Map<string, Json>, cursori: string[]) {
   cursori.splice(0, cursori.length, ...[...visti].slice(0, 8))
   await Promise.all(pagine.values())
   for (const id of avvii.keys()) if (!vivi.has(id)) avvii.delete(id)
-  return Promise.all(lavori)
+  const chiedi = async () => {
+    for (let id = daChiedere.shift(); id; id = daChiedere.shift()) {
+      const d = await cli(['orchestration', 'worker-show', '--dispatch', id, '--full']).catch(() => null)
+      const start = d?.worker?.startOptions, prima = avvii.get(id)
+      // Cache only identity and settings, never the full response (which can contain conversation text).
+      avvii.set(id, {
+        pane: str(d?.dispatch?.assigneePaneKey) || str(prima?.pane),
+        modello: str(start?.runtime?.model || start?.launch?.effective?.model) || str(prima?.modello),
+        sforzo: str(start?.runtime?.effort || start?.launch?.effective?.effort) || str(prima?.sforzo),
+        chiesto: ora
+      })
+    }
+  }
+  // Two at a time, like the panel's own worker-show.
+  await Promise.all([chiedi(), chiedi()])
+  return lavori.map((w): Json => ({ w, ...avvii.get(w.dispatchId) }))
 }
 
 function aiutanti(children: unknown, ora: number, sigle: Map<string, string>): ExtraAgente['aiutanti'] {
@@ -362,7 +375,8 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
   const dip = dipendenzeVere()
   const database = opzioni.database ?? join(casa, 'Library', 'Application Support', 'Orca', 'agent-session-domain.db')
   let ultimo: Extra | undefined, inCorso: Promise<Extra> | undefined
-  const partenze = new Map<string, Promise<Esito>>(), inviati = new Map<string, number>()
+  const partenze = new Map<string, { testo: string; esito: Promise<Esito> }>()
+  const inviati = new Map<string, { testo: string; quando: number; forse: boolean }>()
   const avvii = new Map<string, Json>()
   const cursori: string[] = []
   const piccoli = new Map<string, Visto>()
@@ -390,15 +404,16 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
     const bin = opzioni.eseguibile ? await opzioni.eseguibile() : eseguibiliCli('', casa)[0]
     return async args => {
       // fonti.lancia uses execFile with an argv array and no shell.
-      const r = json(await dip.lancia(bin, [...args, '--environment', 'local', '--json'], args[1] === 'send' ? 10000 : 500))
-      if (!r.ok || !r.result) throw new Error('CLI')
+      const r = json(await dip.lancia(bin, [...args, '--environment', 'local', '--json'], args[1] === 'send' ? 20000 : 500)
+        .catch(e => { throw str(e?.syscall).startsWith('spawn') ? new Rifiuto('CLI') : e }))
+      if (!r.ok || !r.result) throw r.error && rifiutato(r.error) ? new Rifiuto('CLI') : new Error('CLI')
       return r.result
     }
   }
 
   async function carica(): Promise<Extra> {
     const cli = await esecutore()
-    const workers = operai(cli, avvii, cursori)
+    const workers = operai(cli, avvii, cursori, adesso())
     const [lista, ps] = await Promise.all([cli(['agent', 'list']).catch(() => null), cli(['worktree', 'ps', '--limit', '300']).catch(() => null)])
     if (!lista && !ps) { await workers; throw new Error('CLI') }
     const { agenti, spazi, sigle } = unisci(array(lista?.agents), array(ps?.worktrees), casa, adesso())
@@ -447,20 +462,27 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
     if (!ultimo || !(await extra().catch(() => null))?.agenti.some(a => a.sessione === sessione && a.risponde)) return errore('sessione')
     const chiave = JSON.stringify([sessione, id]), ora = adesso()
     const prima = partenze.get(chiave)
-    if (prima) return prima
-    // Solo le conferme scadono, in ordine di arrivo. Un errore lascia libero il tentativo successivo.
-    for (const [k, quando] of inviati) {
+    if (prima) {
+      const esito = await prima.esito
+      return esito.stato === 'inviata' && prima.testo !== testo ? { stato: 'gia', testo: prima.testo } : esito
+    }
+    // Solo gli esiti ricordati scadono, in ordine di arrivo. Un rifiuto lascia libero il tentativo successivo.
+    for (const [k, { quando }] of inviati) {
       if (ora - quando < 30 * 60000) break
       inviati.delete(k)
     }
-    if (inviati.has(chiave)) return { stato: 'inviata' }
+    const gia = inviati.get(chiave)
+    if (gia && !gia.forse) return gia.testo === testo ? { stato: 'inviata' } : { stato: 'gia', testo: gia.testo }
+    if (gia && input.conferma !== true) return { stato: 'forse', testo: gia.testo }
     const invio = esecutore().then(cli => cli(['agent', 'send', 'orca_session_id:' + sessione, testo]))
-      .then((r): Esito => r?.accepted === false ? errore('CLI') : { stato: 'inviata' }, () => errore('CLI'))
-    partenze.set(chiave, invio)
+      .then((r): Esito => r?.accepted === false ? errore('CLI') : { stato: 'inviata' },
+        (e): Esito => e instanceof Rifiuto ? errore('CLI') : { stato: 'forse', testo })
+    partenze.set(chiave, { testo, esito: invio })
     try {
       const esito = await invio
-      if (esito.stato === 'inviata') {
-        inviati.set(chiave, adesso())
+      if (esito.stato !== 'errore') {
+        inviati.delete(chiave)
+        inviati.set(chiave, { testo, quando: adesso(), forse: esito.stato === 'forse' })
         if (inviati.size > 256) inviati.delete(inviati.keys().next().value!)
       }
       return esito

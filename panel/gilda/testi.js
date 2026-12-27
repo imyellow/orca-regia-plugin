@@ -15,9 +15,9 @@ export const TESTI = {
   en: {
     durata: durataEn,
     fa: (ms) => (ms < MIN ? 'just now' : durataEn(ms) + ' ago'),
-    motivi: { CLI: 'Orca did not confirm it. Check the chat before you try again.', sessione: 'This chat cannot take messages right now.', input: 'This text cannot be sent: it is empty, too long, or starts with “--”.' },
+    motivi: { CLI: 'Orca did not take it. Nothing was sent.', sessione: 'This chat cannot take messages right now.', input: 'This text cannot be sent: it is empty, too long, or starts with “--”.' },
     nascosti: (n) => `${molti(n, 'older one is', 'older ones are')} not shown`,
-    parola: 'Question', alLavoro: (n) => `${n} working`, nonApre: 'Orca could not open this chat.', nonCopia: 'It could not be copied.', lento: 'Orca did not answer in time. Check the chat before you try again.',
+    parola: 'Question', alLavoro: (n) => `${n} working`, nonApre: 'Orca could not open this chat.', nonCopia: 'It could not be copied.',
     vista: { nome: 'Office view', classica: 'Classic', gilda: 'Guild' },
     scene: { nome: 'Scene', taverna: 'Tavern', piazza: 'Square', biblio: 'Library' },
     stati: { lavoro: 'Working', aspetta: 'Needs you', errore: 'Error', finito: 'Done', riposo: 'Resting' },
@@ -51,11 +51,13 @@ export const TESTI = {
       apriRispondi: 'Open chat to answer', apri: 'Open chat',
       invio: 'Sending…', inviata: 'Sent', inviataDice: (chi) => `${chi} will pick it up shortly.`,
       ancora: 'Still waiting after your answer?', rifai: 'Answer again', prossima: 'Next request',
+      gia: 'Already answered', giaDice: 'This went out before. Your new answer was not sent.',
       copiata: 'Copied. Paste it into the chat.',
+      forse: 'Orca did not confirm it.', forseDice: 'It may have arrived all the same. Check the chat before you send it again.', arrivata: 'It arrived', rimanda: 'Not there, send again',
       errore: 'Not sent', senzaMotivo: 'Orca did not say why.', riprova: 'Try again',
       spento: 'Sending answers to bots is off', spentoDice: 'Turn it on to answer from here. Your answer goes only to the bot that asked.',
       attiva: 'Turn on and send', attivando: 'Turning on…', nonAttivato: 'It could not be turned on.', copia: 'Copy and open chat',
-      sparita: 'This request is no longer waiting. Your text was not sent.', scarta: 'Discard text'
+      sparita: 'This request is no longer waiting. Your text was not sent.', sparitaForse: 'This request is no longer waiting. Orca did not confirm your text: it may have arrived.', scarta: 'Discard text'
     },
     libro: {
       nome: (chi) => `${chi}: details`, chiudi: 'Close', apri: 'Open chat',
@@ -78,9 +80,9 @@ export const TESTI = {
   'zh-CN': {
     durata: durataZh,
     fa: (ms) => (ms < MIN ? '刚刚' : durataZh(ms) + '前'),
-    motivi: { CLI: 'Orca 没有确认收到，重试前请先查看聊天。', sessione: '这个聊天现在无法接收消息。', input: '这段内容无法发送：为空、太长，或以“--”开头。' },
+    motivi: { CLI: 'Orca 没有接受，内容没有发送。', sessione: '这个聊天现在无法接收消息。', input: '这段内容无法发送：为空、太长，或以“--”开头。' },
     nascosti: (n) => `另有 ${n} 个较早的没有显示`,
-    parola: '问题', alLavoro: (n) => `${n} 工作中`, nonApre: 'Orca 无法打开这个聊天。', nonCopia: '无法复制。', lento: 'Orca 没有及时回应，重试前请先查看聊天。',
+    parola: '问题', alLavoro: (n) => `${n} 工作中`, nonApre: 'Orca 无法打开这个聊天。', nonCopia: '无法复制。',
     vista: { nome: '办公室视图', classica: '经典', gilda: '公会' },
     scene: { nome: '场景', taverna: '酒馆大厅', piazza: '村庄广场', biblio: '月光图书馆' },
     stati: { lavoro: '工作中', aspetta: '等你处理', errore: '出错', finito: '已完成', riposo: '休息中' },
@@ -114,11 +116,13 @@ export const TESTI = {
       apriRispondi: '打开聊天回答', apri: '打开聊天',
       invio: '正在发送…', inviata: '已发送', inviataDice: (chi) => `${chi} 很快就会收到。`,
       ancora: '回答后它还在等？', rifai: '重新回答', prossima: '下一个请求',
+      gia: '之前已经回答过', giaDice: '这是之前发送的内容，你这次的回答没有发送。',
       copiata: '已复制，请粘贴到聊天中。',
+      forse: 'Orca 没有确认收到。', forseDice: '内容可能已经送达，再次发送前请先查看聊天。', arrivata: '已经收到了', rimanda: '没有收到，再发一次',
       errore: '没有发出去', senzaMotivo: 'Orca 没有说明原因。', riprova: '重试',
       spento: '还没有开启向 Bot 发送回答', spentoDice: '开启后就能在这里回答。你的回答只会发给提问的 Bot。',
       attiva: '开启并发送', attivando: '正在开启…', nonAttivato: '无法开启。', copia: '复制并打开聊天',
-      sparita: '这个请求已不再等待，你写的内容没有发送。', scarta: '放弃内容'
+      sparita: '这个请求已不再等待，你写的内容没有发送。', sparitaForse: '这个请求已不再等待。Orca 没有确认收到你写的内容，它可能已经送达。', scarta: '放弃内容'
     },
     libro: {
       nome: (chi) => `${chi}：详情`, chiudi: '关闭', apri: '打开聊天',

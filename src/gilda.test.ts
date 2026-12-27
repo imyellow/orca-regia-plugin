@@ -2,16 +2,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { avviaGilda } from './gilda'
+import { FORSE } from './fonti'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { PERSONAGGI, assegna, testoRisposta, MESTIERI, chiaveAttore, differenze, mestiereDi, pulito, scena } from '../panel/gilda/dati.js'
+import { PERSONAGGI, SCEGLIBILI, assegna, continuita, testoRisposta, MESTIERI, chiaveAttore, differenze, mestiereDi, pulito, scena } from '../panel/gilda/dati.js'
 import { Bacheca, Risposta } from '../panel/gilda/bacheca.js'
 import { Gilda } from '../panel/gilda/gilda.js'
+import { Libro } from '../panel/gilda/libro.js'
+import { Teatro } from '../panel/gilda/teatro.js'
 import { disponi, libero, NOMI_SCENE } from '../panel/gilda/palco.js'
 import { Attore } from '../panel/gilda/attori.js'
 import { ingombro } from '../panel/gilda/strade.js'
 import { Vita } from '../panel/gilda/vita.js'
+import { TESTI, testo } from '../panel/gilda/testi.js'
 
 type Campi = Record<string, unknown>
 const progetto = (nome: string, agenti: Campi[], schede: string[] = []) => ({ nome, agenti, schede })
@@ -423,7 +427,7 @@ test('sending requires a known local chat and valid input and only dispatches ea
     if (args[1] === 'list') return { agents: ora ? [] : [chat, { ...chat, orcaSessionId: altro, kind: 'terminal' }] }
     if (args[1] === 'send') {
       inviati.push(args)
-      if (args[3] === 'fail') throw new Error('private text')
+      if (args[3] === 'fail') return { accepted: false }
     }
     return {}
   }, { adesso: () => ora })
@@ -452,7 +456,7 @@ test('le due viste ricavano lo stesso inizio dai secondi del quadro, anche dopo 
   assert.deepEqual([inizio(12000), inizio(20000)], [8000, 8000])
 })
 
-test('due finestre condividono il numero della stessa attesa, anche dopo un errore dichiarato', async t => {
+test('two windows share the number of one wait: a second text is never taken for sent, and answering again sends it', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const numeri: string[] = [], testi: string[] = []
   const { extra, invia } = worker(async args => {
@@ -462,24 +466,111 @@ test('due finestre condividono il numero della stessa attesa, anche dopo un erro
   })
   await extra()
   const richiesta = { id: 'agente:P:Vela', da: 0, modo: 'messaggio', chiave: 'Vela', sessione: id }
+  const colombe: string[] = []
   const finestra = (r = richiesta) => Object.assign(Object.create(Gilda.prototype), {
     s: { richieste: [r] }, attori: new Map([[r.chiave, { sessione: r.sessione, risponde: true }]]), T: { motivi: {} },
+    teatro: { posta: (k: string) => colombe.push(k) },
     api: { plugin: { request: (_: string, x: any) => { numeri.push(x.richiesta); return invia(x) } } }
   })
   const a = finestra(), b = finestra()
-  const manda = (v: any, testo: string) => v.rispondi({ richiesta: v.s.richieste[0], testo })
+  const manda = (v: any, testo: string, giro = 0) => v.rispondi({ richiesta: v.s.richieste[0], testo, giro })
   assert.equal((await manda(a, 'prima')).stato, 'errore')
-  const esiti = await Promise.all([manda(a, 'riprova'), manda(b, 'doppia')])
-  assert.ok(esiti.every(x => x.stato === 'inviata'))
-  await manda(b, 'ancora')
+  assert.deepEqual(await Promise.all([manda(a, 'riprova'), manda(b, 'doppia')]), [{ stato: 'inviata' }, { stato: 'gia', detto: 'riprova' }])
+  assert.deepEqual(await manda(b, 'ancora'), { stato: 'gia', detto: 'riprova' })
+  assert.equal((await manda(b, 'riprova')).stato, 'inviata')
   assert.equal(new Set(numeri).size, 1)
+  assert.deepEqual(testi, ['prima', 'riprova'])
+  assert.equal((await manda(b, 'ancora', 1)).stato, 'inviata')
   await manda(finestra({ ...richiesta, da: 1 }), 'dopo')
   await manda(finestra({ ...richiesta, sessione: altro }), 'altrove')
   await manda(finestra({ ...richiesta, id: 'diversa' }), 'altra')
   await a.manda(id, 'libero')
   await a.manda(id, 'libero')
-  assert.equal(new Set(numeri).size, 6)
-  assert.deepEqual(testi, ['prima', 'riprova', 'dopo', 'altrove', 'altra', 'libero', 'libero'])
+  assert.equal(new Set(numeri).size, 7)
+  assert.deepEqual(testi, ['prima', 'riprova', 'ancora', 'dopo', 'altrove', 'altra', 'libero', 'libero'])
+  assert.equal(colombe.length, 6)
+})
+
+test('without an answer from Orca nothing goes out again until the person confirms, and then once', async () => {
+  let muto = true
+  const testi: string[] = []
+  const { extra, invia } = worker(async args => {
+    if (args[1] === 'list') return { agents: [chat] }
+    if (args[1] === 'send') { testi.push(args[3]); if (muto) throw new Error('timeout') }
+    return {}
+  })
+  await extra()
+  const m = { sessione: id, richiesta: 'n', testo: 'ciao' }, forse = { stato: 'forse', testo: 'ciao' }
+  assert.deepEqual(await Promise.all([invia(m), invia(m)]), [forse, forse])
+  assert.deepEqual(await invia(m), forse)
+  assert.deepEqual(await invia({ ...m, testo: 'altro' }), forse)
+  assert.deepEqual(testi, ['ciao'])
+  assert.deepEqual(await invia({ ...m, conferma: true }), forse)
+  assert.deepEqual(testi, ['ciao', 'ciao'])
+  muto = false
+  assert.deepEqual(await Promise.all([invia({ ...m, conferma: true }), invia({ ...m, conferma: true })]), [{ stato: 'inviata' }, { stato: 'inviata' }])
+  assert.deepEqual(await invia({ ...m, conferma: true }), { stato: 'inviata' })
+  assert.deepEqual(testi, ['ciao', 'ciao', 'ciao'])
+  // Another message is another number: the doubt about the first one does not hold it back.
+  assert.equal((await invia({ ...m, richiesta: 'n2', testo: 'altro' })).stato, 'inviata')
+})
+
+test('a refusal of the real CLI is told from an unknown outcome', { skip: process.platform === 'win32' }, async t => {
+  const casa = await mkdtemp(join(tmpdir(), 'gilda-cli-'))
+  t.after(() => rm(casa, { recursive: true, force: true }))
+  const cli = join(casa, 'orca'), no = (error: Campi) => `echo '${JSON.stringify({ ok: false, error })}'; exit 1`
+  await writeFile(cli, `#!/bin/sh
+case "$1 $2" in
+"agent list") echo '${JSON.stringify({ ok: true, result: { agents: [chat] } })}';;
+"agent send") case "$4" in
+  taken) echo '{"ok":true,"result":{"status":"accepted"}}';;
+  refused) ${no({ code: 'agent_unavailable', message: 'The chat is closed. Nothing was sent.' })};;
+  noeffect) ${no({ code: 'agent_not_found', message: 'No such agent', data: { effectsApplied: false } })};;
+  unsent) ${no({ code: 'runtime_unavailable', message: 'Orca is not running', data: { requestSent: false } })};;
+  unknown) ${no({ code: 'operation_unknown', message: 'The send may already have reached the chat', data: { orchestrationRequestId: 'r' } })};;
+  late) ${no({ code: 'runtime_timeout', message: 'Timed out', data: { orchestrationRequestId: 'r' } })};;
+  garbage) echo oops;;
+  killed) kill -9 $$;;
+  esac;;
+*) echo '{"ok":true,"result":{}}';;
+esac
+`, { mode: 0o755 })
+  let bin = cli
+  const metodi: Record<string, (d?: Campi) => Promise<any>> = {}
+  avviaGilda({ panels: { handle: (k: string, f: any) => { metodi[k] = f } } } as any, { database: false, casa, eseguibile: async () => bin })
+  await metodi['gilda.extra']()
+  const esiti: Record<string, string> = {}
+  const testi = ['taken', 'refused', 'noeffect', 'unsent', 'unknown', 'late', 'garbage', 'killed']
+  for (const testo of testi) esiti[testo] = (await metodi['gilda.invia']({ sessione: id, richiesta: testo, testo })).stato
+  // A CLI that is not there never started.
+  bin = join(casa, 'gone')
+  esiti.missing = (await metodi['gilda.invia']({ sessione: id, richiesta: 'missing', testo: 'missing' })).stato
+  assert.deepEqual(esiti, { taken: 'inviata', refused: 'errore', noeffect: 'errore', unsent: 'errore', unknown: 'forse', late: 'forse', garbage: 'forse', killed: 'forse', missing: 'errore' })
+})
+
+test('worker details are asked two at a time, and those that came incomplete or failed only once a minute', async () => {
+  let ora = 0, adesso = 0, massimo = 0, chieste: string[] = []
+  const { extra } = worker(async args => {
+    if (args[0] === 'agent') return { agents: [chat] }
+    if (args[1] === 'worker-list') return { workers: Array.from({ length: 40 }, (_, i) => ({ dispatchId: 'd' + i, workspace: 'W', liveness: 'live' })) }
+    if (args[1] !== 'worker-show') return {}
+    chieste.push(args[3])
+    massimo = Math.max(massimo, ++adesso)
+    await new Promise(si => setImmediate(si))
+    adesso--
+    if (args[3] === 'd1') throw new Error('timeout')
+    // d0 says everything, the others never give an effort.
+    return { dispatch: { assigneePaneKey: 'structured-agent-session-' + id + ':leaf' }, worker: { startOptions: { runtime: { model: 'M', ...(args[3] === 'd0' && { effort: 'high' }) } } } }
+  }, { adesso: () => ora })
+  const giri: number[] = []
+  for (; ora < 20000; ora += 5000) { chieste = []; assert.equal((await extra()).agenti[0].modello, 'M'); giri.push(chieste.length) }
+  assert.deepEqual(giri, [40, 0, 0, 0])
+  assert.equal(massimo, 2)
+  ora = 60000
+  chieste = []
+  await extra()
+  assert.equal(chieste.length, 39)
+  assert.ok(!chieste.includes('d0'))
 })
 
 test('scadono le conferme vecchie o oltre le 256, mai un invio in corso', async () => {
@@ -1117,4 +1208,444 @@ test('hours of life in the hall: nobody gets lost or stuck, whoever waits for yo
       assert.ok(visti.size > 26, `solo ${visti.size} pose`)
     }
   } finally { Math.random = vero }
+})
+
+/* The answers as the person sees them: the real views on the smallest page that can hold them. */
+class Nodo {
+  figli: any[] = []; parentNode: any = null; attributi: Record<string, string> = {}; ascolta: Record<string, (e: any) => void> = {}
+  testo = ''; hidden = false; disabled = false; value = ''; type = ''; title = ''; lang = ''; scrollHeight = 0; clientHeight = 0; offsetWidth = 0
+  style: any = { setProperty() {} }
+  constructor(public tag: string) {}
+  get dataset() { return Object.fromEntries(Object.entries(this.attributi).filter(([k]) => k.startsWith('data-')).map(([k, v]) => [k.slice(5), v])) }
+  get className() { return this.attributi.class || '' }
+  set className(v: string) { this.attributi.class = v }
+  get classList() {
+    const usa = (f: (s: Set<string>) => void) => { const s = new Set(this.className.split(' ').filter(Boolean)); f(s); this.className = [...s].join(' ') }
+    return { add: (k: string) => usa(s => s.add(k)), remove: (k: string) => usa(s => s.delete(k)), toggle: (k: string, si: boolean) => usa(s => { si ? s.add(k) : s.delete(k) }) }
+  }
+  get textContent(): string { return this.testo + this.figli.map(f => typeof f === 'string' ? f : f.textContent).join('') }
+  set textContent(v: string) { this.figli = []; this.testo = v }
+  get children() { return this.figli.filter(f => typeof f !== 'string') }
+  get firstChild() { return this.figli[0] }
+  setAttribute(k: string, v: string) { this.attributi[k] = String(v) }
+  getAttribute(k: string) { return this.attributi[k] ?? null }
+  addEventListener(k: string, f: (e: any) => void) { this.ascolta[k] = f }
+  append(...n: any[]) { for (const x of n) { if (typeof x !== 'string') { x.remove(); x.parentNode = this } this.figli.push(x) } }
+  replaceChildren(...n: any[]) { for (const f of this.children) f.parentNode = null; this.figli = []; this.testo = ''; this.append(...n) }
+  remove() { if (this.parentNode) this.parentNode.figli = this.parentNode.figli.filter((x: any) => x !== this); this.parentNode = null }
+  contains(n: any): boolean { return n === this || this.children.some(f => f.contains(n)) }
+  focus() {}
+  tutti(): Nodo[] { return this.children.flatMap(f => [f, ...f.tutti()]) }
+  querySelectorAll(s: string) {
+    const [, classi, k, , v] = /^((?:\.[\w-]+)*)(?:\[([\w-]+)(="(.*)")?\])?$/.exec(s)!
+    return this.tutti().filter(n => classi.split('.').filter(Boolean).every(c => n.className.split(' ').includes(c)) && (!k || (v === undefined ? k in n.attributi : n.attributi[k] === v)))
+  }
+  querySelector(s: string) { return this.querySelectorAll(s)[0] ?? null }
+}
+const pagina = (t: any) => {
+  const g = globalThis as any, prima = Object.fromEntries(['document', 'ResizeObserver'].map(k => [k, Object.getOwnPropertyDescriptor(g, k)]))
+  Object.assign(g, { document: { activeElement: null, createElement: (x: string) => new Nodo(x), createElementNS: (_: string, x: string) => new Nodo(x) }, ResizeObserver: class { observe() {} } })
+  t.after(() => { for (const [k, d] of Object.entries(prima)) d ? Object.defineProperty(g, k, d as any) : delete g[k] })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1e9 })
+}
+const tasto = (v: any, k: string) => v.el.querySelector(`[data-k="${k}"]`)
+const giro = async () => { for (let i = 0; i < 12; i++) await new Promise(si => setImmediate(si)) }
+const premi = async (v: any, k: string) => { const b = tasto(v, k); assert.ok(b, 'no button ' + k + ' in: ' + v.el.textContent); b.ascolta.click({}); await giro() }
+const scrive = (v: any, testo: string) => { const a = tasto(v, 'testo'); a.value = testo; a.ascolta.input({}) }
+/** A Guild without its hall: `cli` answers for Orca, `scelta` for the worker's choices, `colombe` are the doves that left. */
+function ufficio(richieste: any[], { invia, scelta }: { invia?: (x: any) => Promise<any>; scelta?: (x: any) => Promise<any> }) {
+  const colombe: string[] = []
+  const g: any = Object.assign(Object.create(Gilda.prototype), {
+    s: { richieste }, T: testo('en'), attori: new Map(richieste.map(r => [r.chiave, { sessione: r.sessione, risponde: true }])), carica: async () => {},
+    teatro: { posta: (k: string) => colombe.push(k) }, api: { plugin: { request: (nome: string, x: any) => nome === 'gilda.invia' ? invia!(x) : scelta!(x) } }
+  })
+  const azioni = { rispondi: (x: any) => g.rispondi(x), invia: (x: any) => g.invia(x), apri() {} }
+  return { g, colombe, azioni, vista: () => new Risposta(azioni) as any }
+}
+const messaggio = (nome: string) => ({ id: 'attesa:' + nome, tipo: 'attesa', modo: 'messaggio', chi: 'Vela', chiave: 'Vela', sessione: id, da: 5, quesiti: [], titolo: 'Go on?', apri: { terminale: 't' } })
+const quesito = (nome: string, campi: Campi = {}) => ({ id: 'item:' + nome, tipo: 'item', modo: 'scelta', chi: 'Vela', chiave: 'bot', sessione: null, da: 5, titolo: 'Which?', apri: { terminale: 't' },
+  item: { uid: 'b1:i', evento: 'e', numero: 5, q: [0] }, quesiti: [{ testo: 'Which?', multi: false, consigliata: null, opzioni: [{ etichetta: 'Wide', dettaglio: '' }, { etichetta: 'Normal', dettaglio: '' }] }], ...campi })
+const veroWorker = async (spedisci: (testo: string) => any) => {
+  const w = worker(async args => args[1] === 'list' ? { agents: [chat] } : args[1] === 'send' ? spedisci(args[3]) : {})
+  await w.extra()
+  return w
+}
+
+test('Answer again sends the new text, and what the page calls sent was really sent', async t => {
+  pagina(t)
+  const partiti: string[] = [], w = await veroWorker(x => { partiti.push(x); return {} }), r = messaggio('again'), u = ufficio([r], { invia: w.invia }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'first answer')
+  await premi(v, 'manda')
+  assert.match(v.el.textContent, /Sent.*first answer/)
+  assert.equal(tasto(v, 'rifai'), null)
+  t.mock.timers.tick(61000)
+  v.mostra(r, 'en')
+  await premi(v, 'rifai')
+  scrive(v, 'second, corrected answer')
+  await premi(v, 'manda')
+  assert.deepEqual(partiti, ['first answer', 'second, corrected answer'])
+  assert.match(v.el.textContent, /Sent.*second, corrected answer/)
+  assert.equal(u.colombe.length, 2)
+})
+
+test('a wait answered from another window shows that answer, keeps the text just written and sends it only on Answer again', async t => {
+  pagina(t)
+  const partiti: string[] = [], w = await veroWorker(x => { partiti.push(x); return {} }), r = messaggio('window'), u = ufficio([r], { invia: w.invia }), v = u.vista()
+  await u.g.rispondi({ richiesta: r, testo: 'from the other window' })
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'mine')
+  await premi(v, 'manda')
+  assert.match(v.el.textContent, /from the other window/)
+  assert.match(v.el.textContent, /was not sent/)
+  assert.equal(u.colombe.length, 1)
+  await premi(v, 'rifai')
+  assert.equal(tasto(v, 'testo').value, 'mine')
+  await premi(v, 'manda')
+  assert.deepEqual(partiti, ['from the other window', 'mine'])
+  assert.equal(u.colombe.length, 2)
+})
+
+test('an option sent before is the one shown, without a dove, and an item never offers Answer again', async t => {
+  pagina(t)
+  const r = quesito('before'), u = ufficio([r], { scelta: async () => ({ stato: 'inviata', o: 0, quando: 1e9, gia: true }) }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  await premi(v, 'o:1')
+  assert.match(v.el.textContent, /Wide/)
+  assert.doesNotMatch(v.corpo.textContent, /Normal/)
+  assert.match(v.el.textContent, /was not sent/)
+  assert.deepEqual(u.colombe, [])
+  t.mock.timers.tick(61000)
+  v.mostra(r, 'en')
+  assert.equal(tasto(v, 'rifai'), null)
+  assert.ok(tasto(v, 'chat'))
+  // The very same option was sent, though not now: it is simply sent.
+  const s = quesito('same'), z = ufficio([s], { scelta: async () => ({ stato: 'inviata', o: 0, gia: true }) }), vs = z.vista()
+  vs.mostra(s, 'en')
+  t.mock.timers.tick(500)
+  await premi(vs, 'o:0')
+  assert.match(vs.corpo.textContent, /^SentWide/)
+  assert.deepEqual(z.colombe, [])
+  t.mock.timers.tick(61000)
+  vs.mostra(s, 'en')
+  assert.equal(tasto(vs, 'rifai'), null)
+})
+
+test('a question answered before the panel opened shows the option that was sent, from the worker\'s own memory', t => {
+  pagina(t)
+  const domanda = { chiede: 'Which?', evento: 'ev', domande: [
+    { chiede: 'A', opzioni: [{ etichetta: 'Wide' }, { etichetta: 'Normal' }] },
+    { chiede: 'B', multi: true, opzioni: [{ etichetta: 'Map' }, { etichetta: 'Log' }, { etichetta: 'Thumbs' }] },
+    { chiede: 'C', opzioni: [{ etichetta: 'Yes' }] }
+  ] }
+  const b = { ...bot, item: [{ uid: 'i', numero: 5, domanda, stato: 'needs_you' }] }
+  const leggi = (scelte: Campi) => scena(quadro([avatar], { bot: [b], coda: { diTutti: true }, scelte })).richieste[0]
+  const r = leggi({ 'b1:i:ev:0': { o: 0, quando: 700 }, 'b1:i:ev:1:2': { o: 2, quando: 800 }, 'b1:i:old:2': { o: 0, quando: 1 }, 'b1:i:ev:2': { o: 7, quando: 1 } })
+  assert.deepEqual(r.inviate, { 0: { scelte: [0], quando: 700 }, 1: { scelte: [2], quando: 800 } })
+  const v = ufficio([r], {}).vista()
+  v.mostra(r, 'en')
+  assert.match(v.corpo.textContent, /^SentWide/)
+  // Several options can be chosen: the sent one is marked and stays out, the others can still go.
+  v.b.passo = 1
+  v.disegna()
+  assert.equal(tasto(v, 'o:2').getAttribute('aria-checked'), 'true')
+  assert.equal(tasto(v, 'o:2').getAttribute('aria-disabled'), 'true')
+  t.mock.timers.tick(500)
+  tasto(v, 'o:2').ascolta.click({})
+  tasto(v, 'o:0').ascolta.click({})
+  assert.deepEqual([...v.b.scelte.get(1)], [0])
+  v.b.passo = 2
+  v.disegna()
+  assert.ok(tasto(v, 'o:0') && !v.b.esiti.has(2))
+  // Sent from the Queue while this page was open.
+  const w = leggi({}), dopo = leggi({ 'b1:i:ev:0': { o: 1, quando: 900 } })
+  v.b.passo = 0
+  v.b.esiti.clear()
+  v.mostra(w, 'en')
+  assert.ok(tasto(v, 'o:0'))
+  v.mostra(dopo, 'en')
+  assert.match(v.corpo.textContent, /^SentNormal/)
+})
+
+test('an unknown outcome is not "not sent": the person says whether it arrived, and only then it goes again', async t => {
+  pagina(t)
+  let muto = true
+  const partiti: string[] = [], w = await veroWorker(x => { partiti.push(x); if (muto) throw new Error('timeout'); return {} })
+  const r = messaggio('unknown'), u = ufficio([r], { invia: w.invia }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'hello')
+  await premi(v, 'manda')
+  assert.match(v.el.textContent, /may have arrived/)
+  assert.doesNotMatch(v.el.textContent, /Not sent/)
+  assert.deepEqual([tasto(v, 'riprova'), tasto(v, 'manda')], [null, null])
+  assert.deepEqual(u.colombe, [])
+  // Neither the keyboard nor an old button gets past the question.
+  tasto(v, 'testo').ascolta.keydown({ key: 'Enter', ctrlKey: true, preventDefault() {} })
+  v.spedisciTesto(0)
+  await giro()
+  assert.deepEqual(partiti, ['hello'])
+  muto = false
+  await premi(v, 'rimanda')
+  assert.deepEqual(partiti, ['hello', 'hello'])
+  assert.match(v.corpo.textContent, /^Senthello/)
+  assert.equal(u.colombe.length, 1)
+})
+
+test('"It arrived" closes an unknown outcome without sending, and the next answer has its own number', async t => {
+  pagina(t)
+  let muto = true
+  const partiti: string[] = [], w = await veroWorker(x => { partiti.push(x); if (muto) throw new Error('timeout'); return {} })
+  const r = messaggio('arrived'), u = ufficio([r], { invia: w.invia }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'hello')
+  await premi(v, 'manda')
+  await premi(v, 'arrivata')
+  assert.match(v.corpo.textContent, /^Senthello/)
+  assert.deepEqual(partiti, ['hello'])
+  muto = false
+  t.mock.timers.tick(61000)
+  v.mostra(r, 'en')
+  await premi(v, 'rifai')
+  scrive(v, 'hello')
+  await premi(v, 'manda')
+  assert.deepEqual(partiti, ['hello', 'hello'])
+  assert.match(v.corpo.textContent, /^Senthello/)
+  // The same in the free message box: an unknown outcome keeps its number until it is settled.
+  muto = true
+  const attore = { chiave: 'Vela', sessione: id }, libera: any = new Risposta(u.azioni, { libera: true, manda: (_: any, x: any) => u.g.invia({ attore, ...x }) })
+  libera.mostra({ ...messaggio('free'), tipo: 'messaggio' }, 'en')
+  t.mock.timers.tick(500)
+  scrive(libera, 'note')
+  await premi(libera, 'manda')
+  await premi(libera, 'rimanda')
+  assert.deepEqual(partiti.slice(2), ['note', 'note'])
+  muto = false
+  await premi(libera, 'arrivata')
+  scrive(libera, 'note')
+  await premi(libera, 'manda')
+  assert.deepEqual(partiti.slice(2), ['note', 'note', 'note'])
+  assert.match(libera.corpo.textContent, /Sent/)
+})
+
+test('a request that goes away after an unknown outcome does not claim the text was not sent', async t => {
+  pagina(t)
+  const w = await veroWorker(() => { throw new Error('timeout') }), r = messaggio('gone'), v = ufficio([r], { invia: w.invia }).vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'hello')
+  await premi(v, 'manda')
+  v.mostra(r, 'en', { sparita: true })
+  assert.doesNotMatch(v.el.textContent, /was not sent/)
+  assert.match(v.el.textContent, /may have arrived/)
+})
+
+test('a choice the worker or the page lost sight of asks before it goes again', async t => {
+  pagina(t)
+  const fine: Record<string, () => Promise<any>> = {
+    worker: async () => ({ stato: 'errore', motivo: 'Orca did not answer in time. ' + FORSE }),
+    page: async () => { throw Object.assign(new Error('timeout'), { code: 'timeout' }) }
+  }
+  for (const [nome, come] of Object.entries(fine)) {
+    let chieste = 0
+    const r = quesito('lost-' + nome), v = ufficio([r], { scelta: () => { chieste++; return chieste > 1 ? Promise.resolve({ stato: 'inviata', o: 1 }) : come() } }).vista()
+    v.mostra(r, 'en')
+    t.mock.timers.tick(500)
+    await premi(v, 'o:1')
+    assert.match(v.el.textContent, /may have arrived/, nome)
+    assert.equal(tasto(v, 'riprova'), null)
+    await premi(v, 'o:0')
+    assert.equal(chieste, 1)
+    await premi(v, 'rimanda')
+    assert.equal(chieste, 2)
+    assert.match(v.corpo.textContent, /^SentNormal/)
+  }
+  // A plain no keeps its Try again.
+  const r = quesito('no'), v = ufficio([r], { scelta: async () => ({ stato: 'errore', motivo: 'Refused. Nothing was sent.' }) }).vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  await premi(v, 'o:1')
+  assert.match(v.el.textContent, /Not sent/)
+  assert.ok(tasto(v, 'riprova'))
+})
+
+test('a request that has just appeared, or come back, ignores the click meant for what was there before', async t => {
+  pagina(t)
+  let chieste = 0
+  const r = quesito('sudden'), u = ufficio([r], { scelta: async () => { chieste++; return { stato: 'errore', motivo: 'no' } } }), v = u.vista()
+  v.mostra(r, 'en')
+  await premi(v, 'o:0')
+  assert.equal(chieste, 0)
+  t.mock.timers.tick(399)
+  await premi(v, 'o:0')
+  assert.equal(chieste, 0)
+  t.mock.timers.tick(1)
+  await premi(v, 'o:0')
+  assert.equal(chieste, 1)
+  // The board goes away and the same request comes back, now with its Try again.
+  v.stacca()
+  v.mostra(r, 'en')
+  await premi(v, 'riprova')
+  assert.equal(chieste, 1)
+  // A new reading of the same request does not stop anybody.
+  t.mock.timers.tick(400)
+  v.mostra(r, 'en')
+  await premi(v, 'riprova')
+  assert.equal(chieste, 2)
+  // Turn on and send sends too.
+  let accese = 0
+  const s = quesito('off'), z = ufficio([s], { scelta: async () => ({ stato: 'spento' }) }), w = z.vista()
+  w.azioni.attivaInvio = async () => { accese++; return false }
+  w.mostra(s, 'en')
+  t.mock.timers.tick(400)
+  await premi(w, 'o:0')
+  w.stacca()
+  w.mostra(s, 'en')
+  await premi(w, 'attiva')
+  assert.equal(accese, 0)
+  t.mock.timers.tick(400)
+  await premi(w, 'attiva')
+  assert.equal(accese, 1)
+})
+
+test('with only the seconds of a wait, what was sent stays sent at the next readings and the same words do not go twice', async t => {
+  pagina(t)
+  const partiti: string[] = [], w = await veroWorker(x => { partiti.push(x); return {} })
+  const memorie: any[] = [], leggi = (finestra: number, quando: number, daSecondi: number) => {
+    const q = quadro([{ nome: 'Vela', terminale: 't', stato: 'aspetta te', daSecondi, da: null }], { quando }), extra = { agenti: [{ sessione: id, chiavi: ['t'], risponde: true }] }
+    memorie[finestra] = continuita(memorie[finestra], q, extra)
+    return scena(q, { extra, memoria: memorie[finestra] }).richieste[0]
+  }
+  const r = leggi(0, 100000, 10), u = ufficio([r], { invia: w.invia }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'go on')
+  await premi(v, 'manda')
+  for (const [quando, secondi] of [[105000, 10], [110400, 20]]) {
+    const dopo = leggi(0, quando, secondi)
+    u.g.s.richieste = [dopo]
+    v.mostra(dopo, 'en')
+    assert.match(v.corpo.textContent, /^Sentgo on/)
+    assert.equal((await u.g.rispondi({ richiesta: dopo, testo: 'go on' })).stato, 'inviata')
+  }
+  assert.deepEqual(partiti, ['go on'])
+  // It waits again: a new wait, an empty box, and the same words can go.
+  const nuova = leggi(0, 130000, 2)
+  u.g.s.richieste = [nuova]
+  v.mostra(nuova, 'en')
+  t.mock.timers.tick(500)
+  scrive(v, 'go on')
+  await premi(v, 'manda')
+  assert.deepEqual(partiti, ['go on', 'go on'])
+})
+
+/* Who is who, and since when, from one reading to the next. */
+test('a wait known only by its seconds keeps its first start, so its number and what was sent stay', () => {
+  const q = (quando: number, daSecondi: number, stato = 'aspetta te') => quadro([{ nome: 'Vela', terminale: 't', stato, daSecondi, da: null }], { quando,
+    attese: stato === 'aspetta te' ? [{ chiave: 'agente:Porto:t', origine: 'agente', chi: 'Vela', dove: 'Porto', titolo: 'Go?', domanda: null, da: quando + 7 - daSecondi * 1000, apri: { terminale: 't' } }] : [] })
+  let memoria: any
+  const da = (...x: Parameters<typeof q>) => { const y = q(...x); memoria = continuita(memoria, y); return scena(y, { memoria }).richieste[0]?.da }
+  assert.equal(da(100000, 10), 90000)
+  // The state file is written less often than the panel reads it, and counts whole seconds.
+  assert.equal(da(105000, 10), 90000)
+  assert.equal(da(110400, 20), 90000)
+  // Fewer seconds than before: another wait. And so after some work.
+  assert.equal(da(130000, 2), 128000)
+  assert.equal(da(140000, 1, 'al lavoro'), undefined)
+  assert.equal(da(150000, 3), 147000)
+  // A start that is known is used as it is.
+  const noto = quadro([{ nome: 'Vela', terminale: 't', stato: 'aspetta te', da: 42, daSecondi: 3 }], { quando: 9000 })
+  assert.equal(scena(noto, { memoria: continuita(memoria, noto) }).richieste[0].da, 42)
+})
+
+test('a new title does not make somebody else of who has no terminal, but another agent stays another', () => {
+  const g = (nome: string, campi: Campi = {}) => ({ nome, cartella: '~/p', agente: 'Codex', stato: 'fermo', ...campi })
+  let memoria: any
+  const chi = (agenti: Campi[], sessioni: Record<string, string> = {}) => {
+    const q = quadro(agenti), extra = { agenti: Object.entries(sessioni).map(([nome, sessione]) => ({ sessione, chiavi: [nome + '/~/p'] })) }
+    memoria = continuita(memoria, q, extra)
+    return Object.fromEntries(scena(q, { extra, memoria }).gruppi.flatMap((x: any) => [x.capo, ...x.attori]).filter(Boolean).map((a: any) => [a.nome, a.chiave]))
+  }
+  const k = chi([g('Old')]).Old
+  assert.deepEqual(chi([g('New')]), { New: k })
+  assert.deepEqual(chi([g('Newer')]), { Newer: k })
+  // Someone new who takes the first title does not take its place too.
+  const due = chi([g('Newer'), g('Old')])
+  assert.equal(due.Newer, k)
+  assert.notEqual(due.Old, k)
+  // Two titles at once in one folder: only the session can tell who is who.
+  const ora = chi([g('Newer'), g('Old')], { Newer: 's1', Old: 's2' })
+  assert.deepEqual(chi([g('X'), g('Y')], { X: 's2', Y: 's1' }), { X: ora.Old, Y: ora.Newer })
+  assert.ok(!Object.values(chi([g('V'), g('W')])).some(x => x === ora.Old || x === ora.Newer))
+  // Another session, another kind of agent, another folder or no folder: one leaves and another comes in.
+  for (const [prima, dopo, s] of [[g('A'), g('B'), { A: 's3', B: 's4' }], [g('A'), g('B', { agente: 'Gemini' }), {}], [g('A'), g('B', { cartella: '~/q' }), {}], [g('A', { cartella: '' }), g('B', { cartella: '' }), {}]] as [Campi, Campi, any][]) {
+    memoria = undefined
+    const a = chi([prima], s).A
+    assert.notEqual(chi([dopo], s).B, a)
+  }
+  // With a terminal the key is the terminal, as before.
+  assert.deepEqual(chi([g('T', { terminale: 't' })]), { T: 't' })
+})
+
+test('a done chat that was only read fades at its place; who is really gone leaves by the door', t => {
+  const era = Object.getOwnPropertyDescriptor(globalThis, 'devicePixelRatio')
+  Object.assign(globalThis, { devicePixelRatio: 1 })
+  t.after(() => era ? Object.defineProperty(globalThis, 'devicePixelRatio', era) : delete (globalThis as any).devicePixelRatio)
+  const vuoto = () => {}
+  const teatro: any = Object.assign(Object.create(Teatro.prototype), {
+    radice: { clientWidth: 900, style: { setProperty: vuoto } }, m: { misura: vuoto }, vita: new Vita(), attori: new Map(), nodi: new Map(), visibile: () => 760, scenaScelta: 'taverna', pronto: true, fermo: false,
+    sopra: { classList: { toggle: vuoto } }, grani: [], trama: vuoto, vestito: vuoto, mosse: vuoto, targhette: vuoto, polvere: vuoto, quadro: vuoto, misura: () => 60, misuraCartello: () => 60
+  })
+  let q: any, extra: any
+  const g: any = Object.assign(Object.create(Gilda.prototype), {
+    viva: true, volti: {}, calmo: {}, teatro, intesta: vuoto, scrivi: vuoto, recapita: vuoto, caricaFoto: vuoto, salvaVolti: vuoto, conPiccoli: (x: any) => ({ ...x, attori: x.attori.map((a: any) => ({ ...a, piccoli: [] })) }),
+    radice: { classList: { toggle: vuoto } }, bacheca: { mostra: vuoto }, libro: { chiudi: vuoto }
+  })
+  const mostra = (nonLetto: boolean, tolti: string[] = []) => {
+    const chi = [...['r1', 'r2', 'r3'].map((terminale, i) => ({ terminale, nome: terminale, stato: 'fermo', da: 1000 + i })), { terminale: 'letto', nome: 'letto', stato: 'fermo', da: 1 }, { terminale: 'chiuso', nome: 'chiuso', stato: 'fermo', da: 2 }]
+    q = quadro(chi.filter(a => !tolti.includes(a.terminale)))
+    extra = { agenti: [{ sessione: 'letto', nonLetto, turno: { esito: 'riuscito', da: 1, fine: 5 } }, { sessione: 'chiuso', nonLetto: true, turno: { esito: 'riuscito', da: 1, fine: 6 } }] }
+    Object.assign(g, { q, extra })
+    g.disegna()
+  }
+  mostra(true)
+  const letto = teatro.attori.get('letto'), chiuso = teatro.attori.get('chiuso'), [x, y] = [letto.posto.x, letto.posto.y]
+  assert.equal(letto.d.stato, 'finito')
+  mostra(false, ['chiuso'])
+  assert.ok(letto.esce && chiuso.esce)
+  assert.equal(letto.fila.length, 0)
+  assert.ok(chiuso.fila.length > 0)
+  letto.passa(0.1, 0)
+  assert.deepEqual([letto.x, letto.y], [x, y])
+  // Read while it was on its feet: it does not make for the door either.
+  mostra(true)
+  const inGiro = teatro.attori.get('letto')
+  Object.assign(inGiro, { esce: false, alfa: 1, fuori: true, x: x + 60, fila: [[x, y]] })
+  mostra(false)
+  assert.ok(inGiro.esce)
+  assert.equal(inGiro.fila.length, 0)
+})
+
+test('every cat on offer can be worn: the kittens\' one is not in the wardrobe', t => {
+  pagina(t)
+  const offerti: number[] = []
+  const libro: any = Object.assign(Object.create(Libro.prototype), {
+    gatto: { open: true }, a: { personaggio: 0, variante: 0, stato: 'riposo' }, t: testo('en'), chiave: 'x', gatti: new Nodo('div'), colori: new Nodo('div'), vesti() {},
+    azioni: { ritratto: async () => {}, cambiaGatto: (_: string, p: number) => offerti.push(p) }
+  })
+  libro.armadio()
+  for (const b of libro.gatti.children) b.ascolta.click({})
+  assert.deepEqual(offerti, SCEGLIBILI)
+  assert.equal(offerti.length, PERSONAGGI - 1)
+  assert.deepEqual(libro.gatti.children.map((b: any) => b.title), offerti.map((_, i) => 'Cat ' + (i + 1)))
+  for (const p of offerti) assert.equal(assegna({ x: { p, v: 1, mio: true, visto: 1 } }, ['x'], { ora: 2 }).x.p, p)
+})
+
+test('every word of the Guild is there in both languages', () => {
+  const chiavi = (x: any, via = ''): string[] => Object.entries(x).flatMap(([k, v]) => v && typeof v === 'object' ? chiavi(v, via + k + '.') : [via + k])
+  assert.deepEqual(chiavi(TESTI['zh-CN']).sort(), chiavi(TESTI.en).sort())
 })

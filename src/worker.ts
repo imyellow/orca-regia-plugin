@@ -2,10 +2,11 @@
 // sovrappongono, fatti partire dal tempo e dai file che cambiano (un evento di Orca non ne aggiunge); a ogni giro
 // avvisa il pannello, aggiorna la voce nella barra di stato e avvisa quando qualcosa di nuovo aspetta una risposta.
 //
-// In lettura, con tre eccezioni volute: portare Orca su una scheda o un terminale (workspace:write),
-// mostrare un avviso (notifications:show) e, solo se nel menu «Send choices to» della Queue c'è un bot,
-// mandargli con la CLI di Orca la scelta premuta su un'opzione della coda (`regia.scelta`). Non scrive ad
-// agenti o terminali e non risponde agli item.
+// In lettura, con cinque eccezioni volute: portare Orca su una scheda, una chat o un terminale (workspace:write),
+// mostrare un avviso (notifications:show), mandare la regola ai bot (più sotto) e, solo se nel menu «Send choices to»
+// della Queue c'è un bot, mandargli con la CLI di Orca la scelta premuta su un'opzione della coda (`regia.scelta`).
+// La quinta è della Gilda (gilda.ts): un messaggio scritto e mandato dalla persona a un agente in chat (`gilda.invia`),
+// che non dipende da quel menu. Non scrive nei terminali e non risponde agli item.
 //
 // Dalla vista Hierarchy: i team corretti a mano e la gerarchia si salvano nello storage del plugin, e «Apply to bots»,
 // solo dopo l'anteprima e la conferma, manda a ogni bot della gerarchia un messaggio con la sua regola

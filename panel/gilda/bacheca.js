@@ -113,20 +113,30 @@ const bozze = new Map()
 function bozza(r) {
   const id = chiaveBozza(r)
   let b = bozze.get(id)
-  if (!b) bozze.set(id, (b = { passo: 0, firma: null, aperto: false, scelte: new Map(), testi: new Map(), esiti: new Map(), viste: new Set() }))
+  if (!b) bozze.set(id, (b = { passo: 0, giro: 0, firma: null, aperto: false, scelte: new Map(), testi: new Map(), esiti: new Map(), viste: new Set() }))
   allinea(b, r)
   return b
 }
+const etichette = (q, scelte) => scelte.map((i) => lista(q?.opzioni)[i]?.etichetta).filter(Boolean).join(', ')
 const avvisa = (b) => { for (const v of [...b.viste]) v.disegna() }
 const quanti = (r) => Math.max(1, lista(r.quesiti).length)
 const inCorso = (b) => [...b.esiti.values()].some((e) => e.stato === 'invio')
-const finita = (b, r) => Array.from({ length: quanti(r) }, (_, i) => b.esiti.get(i)?.stato === 'inviata').every(Boolean)
+/** This question has its answer: sent from here, or before. */
+const risposta = (e) => e?.stato === 'inviata' || e?.stato === 'gia'
+const finita = (b, r) => Array.from({ length: quanti(r) }, (_, i) => risposta(b.esiti.get(i))).every(Boolean)
 /** La stessa richiesta con un'altra domanda: le scelte di prima non valgono più. Il testo scritto resta. */
 function allinea(b, r) {
   const firma = JSON.stringify([r.tipo, r.chiave, r.titolo, r.contesto, r.quesiti, r.item?.evento, r.tipo === 'attesa' ? r.da : null])
   if (b.firma !== null && b.firma !== firma) { b.scelte.clear(); b.esiti.clear(); b.passo = 0 }
   b.firma = firma
   b.passo = Math.min(b.passo, quanti(r) - 1)
+  // What the worker remembers as sent did go out, from any window: it wins over a failure or a doubt of this one.
+  // Where several options can be chosen the others can still go: `controlli` marks the sent ones.
+  for (const [i, s] of Object.entries(r.inviate || {})) {
+    const qi = Number(i), q = lista(r.quesiti)[qi], stato = b.esiti.get(qi)?.stato
+    if (q.multi || stato === 'invio' || risposta({ stato })) continue
+    b.esiti.set(qi, { stato: 'inviata', quando: s.quando, detto: etichette(q, s.scelte), carico: { scelte: s.scelte, testo: '' } })
+  }
 }
 /** Le assenze brevi non cancellano ciò che si stava scrivendo su un'altra pagina. */
 function conserva(richieste, orfana, ora) {
@@ -185,24 +195,24 @@ export class Risposta {
       this.contesto.mostra(resto.join('\n'), T, b.aperto)
     }
     const firma = this.impronta(), quale = JSON.stringify([chiaveBozza(r), b.firma, qi, this.sparita]), altra = this.quale !== quale
-    if (altra || !this.pagina) this.pagina = {}
     // La domanda sotto il puntatore è cambiata: il secondo clic di un doppio clic non deve rispondere a quella nuova.
-    if (altra) { if (this.quale) this.fermaFino = Date.now() + 400; this.quale = quale }
+    // The same when it has just appeared, or come back: the click was meant for what was there before.
+    if (altra || !this.pagina) { this.pagina = {}; this.fermaFino = Date.now() + 400; this.quale = quale }
     if (altra || firma !== this.firma) {
       this.firma = firma
       this.passi.hidden = n < 2
       if (n > 1) ridisegna(this.passi, this.navigatore(n, qi), this.domanda)
       ridisegna(this.corpo, this.controlli(q, qi, e, this.tardi(e)), this.libera ? null : this.domanda, altra)
-      const detto = e ? { invio: T.invio, inviata: T.inviata, errore: T.errore + ': ' + (e.motivo || T.senzaMotivo), copiata: T.copiata, spento: T.spento }[e.stato] : ''
+      const detto = e ? { invio: T.invio, inviata: T.inviata, gia: T.gia + ': ' + (e.detto || '') + '. ' + T.giaDice, forse: T.forse + '. ' + T.forseDice, errore: T.errore + ': ' + (e.motivo || T.senzaMotivo), copiata: T.copiata, spento: T.spento }[e.stato] : ''
       if (e || this.voce.textContent) scrivi(this.voce, detto || '')
     } else if (this.area && this.area !== document.activeElement && this.area.value !== (b.testi.get(qi) || '')) this.area.value = b.testi.get(qi) || ''
     this.segna()
   }
-  tardi(e) { return e?.stato === 'inviata' && this.ora - e.quando > 60000 }
+  tardi(e) { return risposta(e) && this.ora - e.quando > 60000 }
   /** Tutto quello che, cambiando, fa rifare i comandi. Quello che si scrive e si spunta non c'è. */
   impronta() {
     const { b, r } = this
-    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, Boolean(r.apri), b.passo, r.quesiti, this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
+    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, Boolean(r.apri), b.passo, r.quesiti, r.inviate, this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
   }
   /** Si ricomincia a scrivere: la nota dell'invio di prima se ne va, senza rifare la casella (chi scrive in cinese sta componendo). */
   dimentica(qi) {
@@ -213,16 +223,18 @@ export class Risposta {
   /** Scelte e testo: cambiano a ogni tocco, e non rifanno niente. */
   segna() {
     const { b, t } = this, scelte = b.scelte.get(b.passo) || new Set()
-    for (const o of this.corpo.querySelectorAll('[role="checkbox"]')) o.setAttribute('aria-checked', String(scelte.has(Number(o.dataset.o))))
+    for (const o of this.corpo.querySelectorAll('[role="checkbox"]')) o.setAttribute('aria-checked', String(scelte.has(Number(o.dataset.o)) || this.mandata(b.passo, Number(o.dataset.o))))
     const m = this.corpo.querySelector('.gr-manda')
     if (!m || b.esiti.get(b.passo)?.stato === 'invio') return
     const multi = m.dataset.multi !== undefined
     if (multi) scrivi(m, t.risposta.mandaN(scelte.size))
     m.setAttribute('aria-disabled', String(multi ? !scelte.size : !frase(b.testi.get(b.passo))))
   }
+  /** Already sent, among the options of a question that takes more than one. */
+  mandata(qi, i) { return Boolean(this.r.inviate?.[qi]?.scelte.includes(i)) }
   navigatore(n, qi) {
     const T = this.t.risposta, vai = (i) => () => { this.b.passo = i; avvisa(this.b) }
-    const gemme = Array.from({ length: n }, (_, i) => el('i', { class: (i === qi ? 'qui ' : '') + (this.b.esiti.get(i)?.stato === 'inviata' ? 'fatta' : '') }))
+    const gemme = Array.from({ length: n }, (_, i) => el('i', { class: (i === qi ? 'qui ' : '') + (risposta(this.b.esiti.get(i)) ? 'fatta' : '') }))
     return [
       el('button', { class: 'g-freccia', 'data-k': 'passo-', 'aria-label': T.passoPrima, title: T.passoPrima, disabled: qi === 0, onclick: vai(qi - 1) }, freccia('sinistra')),
       el('span', { class: 'gr-passo' }, T.passo(qi + 1, n)),
@@ -237,14 +249,16 @@ export class Risposta {
   controlli(q, qi, e, tardi) {
     const { r, b, t, pagina } = this, T = t.risposta, opzioni = lista(q?.opzioni), invio = e?.stato === 'invio'
     this.area = null
-    if (this.sparita) return [this.casella(qi, true), el('div', { class: 'gr-nota' }, T.sparita), el('div', { class: 'gr-azioni' }, el('button', { class: 'g-tasto piano', 'data-k': 'scarta', onclick: () => this.scarta?.() }, T.scarta))]
+    if (this.sparita) return [this.casella(qi, true), el('div', { class: 'gr-nota' }, e?.stato === 'forse' ? T.sparitaForse : T.sparita), el('div', { class: 'gr-azioni' }, el('button', { class: 'g-tasto piano', 'data-k': 'scarta', onclick: () => this.scarta?.() }, T.scarta))]
     if (e?.stato === 'spento') return this.spento(qi, e)
-    if (e?.stato === 'inviata' && !this.libera) {
-      const poi = finita(b, r) && this.prossima()
-      return [el('div', { class: 'gr-inviata' }, spunta(), el('div', {}, el('b', {}, T.inviata), e.detto ? el('q', {}, e.detto) : null, el('span', {}, tardi ? T.ancora : T.inviataDice(r.chi)))),
-        poi || tardi ? el('div', { class: 'gr-azioni' }, poi ? el('button', { class: 'g-tasto', 'data-k': 'prossima', onclick: poi }, T.prossima) : null, tardi ? el('button', { class: 'g-tasto piano', 'data-k': 'rifai', onclick: () => { b.esiti.delete(qi); avvisa(b) } }, T.rifai) : null) : null].filter(Boolean)
+    if (risposta(e) && !this.libera) {
+      const poi = finita(b, r) && this.prossima(), gia = e.stato === 'gia'
+      // An option is taken once: the worker would not send another one, so only a text can be answered again.
+      const ancora = !tardi && !gia ? null : r.modo === 'messaggio' ? el('button', { class: 'g-tasto piano', 'data-k': 'rifai', onclick: () => { b.giro++; b.esiti.delete(qi); avvisa(b) } }, T.rifai) : this.tastoChat(false)
+      return [el('div', { class: 'gr-inviata' }, spunta(), el('div', {}, el('b', {}, gia ? T.gia : T.inviata), e.detto ? el('q', {}, e.detto) : null, el('span', {}, gia ? T.giaDice : tardi ? T.ancora : T.inviataDice(r.chi)))),
+        poi || ancora ? el('div', { class: 'gr-azioni' }, poi ? el('button', { class: 'g-tasto', 'data-k': 'prossima', onclick: poi }, T.prossima) : null, ancora) : null].filter(Boolean)
     }
-    const pezzi = [], chiusa = r.modo === 'apri' || (r.modo === 'scelta' && !opzioni.length)
+    const pezzi = [], forse = e?.stato === 'forse', chiusa = r.modo === 'apri' || (r.modo === 'scelta' && !opzioni.length)
     if (chiusa || r.modo === 'messaggio') {
       if (opzioni.length) pezzi.push(el('ul', { class: 'gr-lette', 'aria-label': T.opzioni }, ...opzioni.map((o, i) => el('li', { class: q.consigliata === i ? 'consigliata' : null }, this.scritta(o, q.consigliata === i)))))
       if (chiusa) {
@@ -255,12 +269,14 @@ export class Risposta {
     }
     if (r.modo === 'scelta') {
       pezzi.push(el('div', { class: 'gr-opzioni', role: 'group', 'aria-label': q.multi ? T.piu : T.opzioni }, ...opzioni.map((o, i) => el('button', {
-        class: 'gr-op' + (q.consigliata === i ? ' consigliata' : '') + (invio && e.scelte.includes(i) ? ' parte' : ''), 'data-k': 'o:' + i, 'data-o': i, 'aria-disabled': invio ? 'true' : null,
+        class: 'gr-op' + (q.consigliata === i ? ' consigliata' : '') + (invio && e.scelte.includes(i) ? ' parte' : ''), 'data-k': 'o:' + i, 'data-o': i, 'aria-disabled': invio || forse || (q.multi && this.mandata(qi, i)) ? 'true' : null,
         ...(q.multi ? { role: 'checkbox', 'aria-checked': 'false' } : {}),
         onclick: () => pagina === this.pagina && (q.multi ? this.tocca(qi, i) : this.clic(qi, { scelte: [i], testo: '' }))
       }, el('i', { class: 'gr-gemma', 'aria-hidden': 'true' }), this.scritta(o, q.consigliata === i)))))
-    } else pezzi.push(this.casella(qi, false, invio))
-    if (e?.stato === 'errore') pezzi.push(el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.errore), ' ', e.motivo || T.senzaMotivo), el('button', { class: 'g-filo', 'data-k': 'riprova', onclick: () => pagina === this.pagina && this.spedisci(qi, e.carico) }, T.riprova)))
+      if (q.multi && r.inviate?.[qi]) pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata + ': ' + etichette(q, r.inviate[qi].scelte)))
+    } else pezzi.push(this.casella(qi, forse, invio))
+    if (forse) return [...pezzi, ...this.dubbio(qi, e)]
+    if (e?.stato === 'errore') pezzi.push(el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.errore), ' ', e.motivo || T.senzaMotivo), el('button', { class: 'g-filo', 'data-k': 'riprova', onclick: () => pagina === this.pagina && this.clic(qi, e.carico) }, T.riprova)))
     if (e?.stato === 'copiata') pezzi.push(el('div', { class: 'gr-nota bene' }, T.copiata))
     if (e?.stato === 'inviata') pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata))
     const scrive = r.modo === 'messaggio', multi = r.modo === 'scelta' && q.multi
@@ -269,6 +285,20 @@ export class Risposta {
       el('span', { class: 'gr-aiuto' }, invio && !scrive && !multi ? T.invio : scrive ? (MAC ? T.tasti : T.tastiCtrl) : multi ? T.piu : T.unClic),
       this.libera ? null : this.tastoChat(false)))
     return pezzi
+  }
+  /** Orca did not say how it ended: only the person can look in the chat and tell. Until then nothing goes out again. */
+  dubbio(qi, e) {
+    const { b, pagina } = this, T = this.t.risposta, se = (fa) => () => { if (pagina === this.pagina && Date.now() >= this.fermaFino && b.esiti.get(qi) === e) fa() }
+    const arrivata = () => {
+      b.giro++
+      b.esiti.set(qi, { ...e, stato: 'inviata', quando: Date.now() })
+      if (frase(b.testi.get(qi)) === frase(e.detto)) b.testi.delete(qi)
+      avvisa(b)
+    }
+    return [el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.forse), ' ', T.forseDice)),
+      el('div', { class: 'gr-azioni' }, this.tastoChat(false),
+        el('button', { class: 'g-tasto piano', 'data-k': 'arrivata', onclick: se(arrivata) }, T.arrivata),
+        el('button', { class: 'g-tasto piano', 'data-k': 'rimanda', onclick: se(() => this.spedisci(qi, { ...e.carico, conferma: true })) }, T.rimanda))]
   }
   scritta(o, consigliata) {
     return el('span', { class: 'gr-scritta' }, el('span', { class: 'gr-etichetta' }, o.etichetta, consigliata ? el('em', {}, this.t.risposta.consigliata) : null), frase(o.dettaglio) && o.dettaglio !== o.etichetta ? el('small', {}, o.dettaglio) : null)
@@ -299,12 +329,12 @@ export class Risposta {
     const T = this.t.risposta, pagina = this.pagina
     return [el('div', { class: 'gr-spento' }, el('b', {}, T.spento), el('span', {}, T.spentoDice), e.attivo === 'no' ? el('span', { class: 'gr-male' }, T.nonAttivato) : null),
       el('div', { class: 'gr-azioni' },
-        el('button', { class: 'g-tasto', 'data-k': 'attiva', 'aria-disabled': e.attivo === 'corso' ? 'true' : null, onclick: () => pagina === this.pagina && this.attiva(qi, e) }, e.attivo === 'corso' ? T.attivando : T.attiva),
+        el('button', { class: 'g-tasto', 'data-k': 'attiva', 'aria-disabled': e.attivo === 'corso' ? 'true' : null, onclick: () => pagina === this.pagina && Date.now() >= this.fermaFino && this.attiva(qi, e) }, e.attivo === 'corso' ? T.attivando : T.attiva),
         el('button', { class: 'g-tasto piano', 'data-k': 'copia', onclick: () => pagina === this.pagina && this.spedisci(qi, { ...e.carico, copia: true }) }, T.copia))]
   }
   tocca(qi, i) {
     const b = this.b, s = b.scelte.get(qi) || new Set()
-    if (b.esiti.get(qi)?.stato === 'invio' || Date.now() < (this.fermaFino || 0)) return
+    if (['invio', 'forse'].includes(b.esiti.get(qi)?.stato) || this.mandata(qi, i) || Date.now() < (this.fermaFino || 0)) return
     if (!s.delete(i)) s.add(i)
     b.scelte.set(qi, s)
     for (const v of b.viste) v.segna()
@@ -317,20 +347,19 @@ export class Risposta {
     const { b, r } = this
     if (!b || this.sparita || b.passo !== qi || r.modo === 'apri') return
     const prima = b.esiti.get(qi)?.stato
-    if (prima === 'invio' || (prima === 'inviata' && !this.libera)) return
+    if (prima === 'invio' || (prima === 'forse' && !carico.conferma) || (risposta({ stato: prima }) && !this.libera)) return
     const invio = { stato: 'invio', scelte: carico.scelte }
     b.esiti.set(qi, invio)
     avvisa(b)
     let x
-    try { x = await this.manda(r, { q: qi, ...carico }) } catch (err) { x = { stato: 'errore', motivo: frase(err?.message) } }
+    try { x = await this.manda(r, { q: qi, ...carico, giro: b.giro }) } catch (err) { x = { stato: 'errore', motivo: frase(err?.message) } }
     if (b.esiti.get(qi) !== invio) return
-    const stato = ['inviata', 'copiata', 'spento'].includes(x?.stato) ? x.stato : 'errore'
-    const opzioni = lista(lista(r.quesiti)[qi]?.opzioni)
-    b.esiti.set(qi, { stato, motivo: frase(x?.motivo), carico, quando: Date.now(), detto: carico.testo || carico.scelte.map((i) => opzioni[i]?.etichetta).filter(Boolean).join(', ') })
+    const stato = ['inviata', 'gia', 'forse', 'copiata', 'spento'].includes(x?.stato) ? x.stato : 'errore'
+    b.esiti.set(qi, { stato, motivo: frase(x?.motivo), carico, quando: Date.now(), detto: frase(x?.detto) || carico.testo || etichette(lista(r.quesiti)[qi], carico.scelte) })
     if (stato === 'inviata') {
       if (frase(b.testi.get(qi)) === carico.testo) b.testi.delete(qi)
       // Più domande: si passa alla prima ancora senza risposta.
-      const n = quanti(r), dopo = Array.from({ length: n }, (_, i) => (qi + 1 + i) % n).find((i) => b.esiti.get(i)?.stato !== 'inviata')
+      const n = quanti(r), dopo = Array.from({ length: n }, (_, i) => (qi + 1 + i) % n).find((i) => !risposta(b.esiti.get(i)))
       if (dopo !== undefined && b.passo === qi) b.passo = dopo
     }
     avvisa(b)

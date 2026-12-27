@@ -250,7 +250,7 @@ function simula(scenario, caseBot, immagine) {
     aggiornamenti.invia({ quando: Date.now() })
   }
   globalThis.__inviati = []
-  const ricevute = new Set()
+  const ricevute = new Map()
   function risposta(nome, dati) {
     switch (nome) {
       case 'regia.quadro':
@@ -270,9 +270,15 @@ function simula(scenario, caseBot, immagine) {
       case 'gilda.invia': {
         const testo = typeof dati.testo === 'string' ? dati.testo.trim() : ''
         if (!extra().agenti.some(a => a.sessione === dati.sessione && a.risponde) || !testo || Array.from(testo).length > 4000 || !dati.richiesta) return { stato: 'errore', motivo: 'input' }
-        if (!ricevute.has(dati.richiesta)) globalThis.__inviati.push({ ...dati, testo })
-        ricevute.add(dati.richiesta)
-        return { stato: 'inviata' }
+        // As in src/gilda.ts. `__esito = 'forse'` or 'errore' decides how the next sends end.
+        const prima = ricevute.get(dati.richiesta)
+        if (prima && !prima.forse) return prima.testo === testo ? { stato: 'inviata' } : { stato: 'gia', testo: prima.testo }
+        if (prima && !dati.conferma) return { stato: 'forse', testo: prima.testo }
+        if (globalThis.__esito === 'errore') return { stato: 'errore', motivo: 'CLI' }
+        const forse = globalThis.__esito === 'forse'
+        globalThis.__inviati.push({ ...dati, testo })
+        ricevute.set(dati.richiesta, { testo, forse })
+        return forse ? { stato: 'forse', testo } : { stato: 'inviata' }
       }
       case 'regia.scelta': {
         if (!preferenze.invioScelte) return { stato: 'spento' }

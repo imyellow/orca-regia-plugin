@@ -2,6 +2,15 @@
 
 Copyright (c) 2026 cryptosecco. Licensed under the MIT License (see LICENSE).
 
+## Pictures of the Guild (this fork)
+
+The pictures in panel/gilda/arte/ and panel/gilda/icona.png (the cats, the rooms, the furniture and the
+icons) were made for this fork of Regia with the image generation tool built into OpenAI Codex, then cut
+and packed by a script. They are not the work of cryptosecco and are not part of the upstream plugin. No
+picture file, font or sound was copied from another plugin or game. As far as rights exist in AI-generated
+pictures, they are offered under the MIT License (see LICENSE). In some countries pictures made this way
+may not be protected by copyright.
+
 ## Third-party marks
 
 The MIT License covers the plugin's own code and pictures. It does not cover the marks below, which

@@ -3,7 +3,7 @@
 import { Teatro, ritratto } from './teatro.js'
 import { Bacheca } from './bacheca.js'
 import { Libro } from './libro.js'
-import { scena, recenti, assegna, mestiereDi, testoRisposta, pulito } from './dati.js'
+import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, pulito } from './dati.js'
 import { NOMI_SCENE } from './palco.js'
 import { testo } from './testi.js'
 
@@ -19,6 +19,8 @@ export function modelloBreve(id) {
   for (const x of p) if (/^\d+$/.test(x) && /^\d+$/.test(fuori.at(-1) || '')) fuori[fuori.length - 1] += '.' + x; else fuori.push(x)
   return fuori.map((x) => (/^(gpt|glm|ai)$/i.test(x) ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1))).join(' ')
 }
+/** How the worker ends the reason of a choice that may have reached the bot all the same (`FORSE` in fonti.ts). */
+const FORSE = 'the choice may have reached it.'
 /** Una promessa che finisce sempre: oltre il tempo dato è un errore da dire, non un'attesa senza fine. */
 const entro = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('timeout'), { code: 'timeout' })), ms))])
 
@@ -135,7 +137,8 @@ export class Gilda {
     if (!this.viva) return
     this.intesta()
     if (!this.q) { this.scrivi(this.guasto ? 'errore' : 'carica'); return }
-    const ora = Date.now(), leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti })
+    const ora = Date.now(), memoria = (this.memoria = continuita(this.memoria, this.q, this.extra))
+    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria })
     let s = leggi()
     if (this.gatti(s)) s = leggi()
     // La scheda conosce tutti; in scena va solo chi conta adesso.
@@ -156,7 +159,7 @@ export class Gilda {
     t.fermo = fermo; t.filtro = this.filtro || null; t.scenaScelta = this.scenaScelta
     // Con qualcosa da decidere la bacheca occupa la cima: si accorcia la parete, e i gatti restano in vista.
     t.basso = s.richieste.length > 0
-    t.mostra(vista.gruppi.map((g) => this.conPiccoli(g)))
+    t.mostra(vista.gruppi.map((g) => this.conPiccoli(g)), this.attori)
     this.recapita(t)
     if (this.aperto) { const a = this.attori.get(this.aperto); if (a) this.libro.aggiorna(a, this.contorno(a)); else this.libro.chiudi() }
     void this.caricaFoto()
@@ -288,47 +291,57 @@ export class Gilda {
     else if (r.motivo) this.avviso(r.motivo)
   }
   async copia(testo) { try { await entro(navigator.clipboard.writeText(testo), 900); return true } catch { return false } }
-  async rispondi({ richiesta: r, q = 0, scelte = [], testo: scritto = '', copia }) {
+  async rispondi({ richiesta: r, q = 0, scelte = [], testo: scritto = '', copia, giro, conferma }) {
     if (!this.s.richieste.includes(r)) return { stato: 'errore', motivo: this.T.risposta.sparita }
     const risposta = scritto || scelte.map((o) => testoRisposta(r, q, o)).filter(Boolean).join('\n')
     if (copia) { const ok = await this.copia(risposta); await this.apri(r.apri); return ok ? { stato: 'copiata' } : { stato: 'errore', motivo: this.T.nonCopia } }
     if (r.modo === 'messaggio') {
       const a = this.attori.get(r.chiave)
       if (!a?.risponde || a.sessione !== r.sessione) return { stato: 'errore', motivo: this.T.motivi.sessione }
-      return this.consegnata(await this.manda(r.sessione, scritto, r), r.chiave)
+      return this.consegnata(await this.manda(r.sessione, scritto, { r, giro, conferma }), r.chiave)
     }
     if (r.modo !== 'scelta' || !r.item) return { stato: 'errore', motivo: this.T.risposta.soloLi }
     // Più scelte partono una alla volta, come nella coda: Orca le riceve ognuna col suo nome.
+    let partite = 0
     for (const o of scelte) {
       const ora = this.s.richieste.find(x => x.id === r.id)
       if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid ||
         JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita }
       let x
-      try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o }, { timeoutMs: 45000 }), 50000) } catch (err) { x = { stato: 'errore', motivo: err?.code === 'timeout' ? this.T.lento : String(err?.message || err) } }
+      try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
       if (x?.stato === 'spento') return { stato: 'spento' }
-      if (x?.stato !== 'inviata') { void this.carica(); return { stato: 'errore', motivo: x?.motivo } }
+      if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse' } : { stato: 'errore', motivo: x?.motivo } }
+      if (!x.gia) partite++
+      // Answered before, from here or from the Queue: the option that went out is `x.o`, not the one just pressed.
+      else if (Number.isInteger(x.o) && x.o !== o) return { stato: 'gia', detto: r.quesiti[q]?.opzioni[x.o]?.etichetta }
     }
-    return this.consegnata({ stato: 'inviata' }, r.chiave)
+    return partite ? this.consegnata({ stato: 'inviata' }, r.chiave) : { stato: 'inviata' }
   }
   /** Partita davvero: in scena una colomba la porta a chi la aspettava. */
   consegnata(x, chiave) { if (x.stato === 'inviata') this.teatro?.posta(chiave); return x }
-  async invia({ attore: a, testo, copia }) {
+  async invia({ attore: a, testo, copia, giro, conferma }) {
     const ora = this.attori.get(a.chiave)
     if (!ora?.risponde || ora.sessione !== a.sessione) return { stato: 'errore', motivo: this.T.motivi.sessione }
     if (copia) { const ok = await this.copia(testo); await this.apri(a.apri); return ok ? { stato: 'copiata' } : { stato: 'errore', motivo: this.T.nonCopia } }
-    return this.consegnata(await this.manda(a.sessione, testo), a.chiave)
+    return this.consegnata(await this.manda(a.sessione, testo, { giro, conferma }), a.chiave)
   }
-  async manda(sessione, testo, r) {
-    const k = sessione + '\n' + testo
-    // Stessa attesa, stesso numero anche in un'altra finestra. Un messaggio libero lo conserva solo finché manca l'esito.
+  /**
+   * `giro` counts the times the person asked to send again ("Answer again", "It arrived"): with it the number changes, and
+   * only then. The same wait has the same number in every window, so the worker can tell a repeat from a new answer, and
+   * asks before it sends again something whose outcome is unknown (`conferma`).
+   */
+  async manda(sessione, testo, { r, giro = 0, conferma } = {}) {
+    const k = JSON.stringify([sessione, giro, testo])
+    // A free message keeps its number only while its outcome is unknown.
     if (!r && this.invio?.k !== k) this.invio = { k, id: crypto.randomUUID() }
-    const richiesta = r ? JSON.stringify([r.id, r.da, sessione]) : this.invio.id
-    try {
-      const x = await entro(this.api.plugin.request('gilda.invia', { sessione, testo, richiesta }, { timeoutMs: 45000 }), 50000)
-      if (this.invio?.id === richiesta) this.invio = null
-      if (x?.stato === 'inviata') return x
-      return { stato: 'errore', motivo: this.T.motivi[x?.motivo] || x?.motivo }
-    } catch (err) { return { stato: 'errore', motivo: err?.code === 'timeout' ? this.T.lento : String(err?.message || err) } }
+    const richiesta = r ? JSON.stringify([r.id, r.da, sessione, giro]) : this.invio.id
+    let x
+    try { x = await entro(this.api.plugin.request('gilda.invia', { sessione, testo, richiesta, ...(conferma && { conferma }) }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
+    if (x?.stato === 'forse') return { stato: 'forse', detto: x.testo }
+    if (this.invio?.id === richiesta) this.invio = null
+    if (x?.stato === 'inviata') return x
+    if (x?.stato === 'gia') return { stato: 'gia', detto: x.testo }
+    return { stato: 'errore', motivo: this.T.motivi[x?.motivo] || x?.motivo }
   }
   async attivaInvio() {
     const r = await entro(this.api.plugin.request('regia.botScelte', { bot: 'owner' }), 20000)

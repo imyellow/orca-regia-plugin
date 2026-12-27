@@ -4,10 +4,10 @@
 // Ogni sezione si rifà solo quando cambiano i suoi dati; una riga senza dati non c'è. Le risposte sono quelle della
 // bacheca (`Risposta`), con la stessa bozza.
 import { testo as parole } from './testi.js'
-import { MESTIERI } from './dati.js'
+import { MESTIERI, SCEGLIBILI } from './dati.js'
 import { el, svg, scrivi, ridisegna, ritrai, POSA, Lungo, Risposta } from './bacheca.js'
 
-const GATTI = 18, COLORI = 6, LARGO = 820
+const COLORI = 6, LARGO = 820
 const lista = (v) => (Array.isArray(v) ? v : [])
 const numero = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const frase = (v) => (typeof v === 'string' ? v.trim() : '')
@@ -75,7 +75,7 @@ export class Libro {
     this.adesso = new Sezione('gl-adesso', this.testo.el, this.vivo, this.detto)
     this.scheda = new Sezione('gl-scheda')
     this.sub = new Sezione('gl-elenco'); this.pr = new Sezione('gl-pr'); this.item = new Sezione('gl-elenco'); this.avviati = new Sezione('gl-elenco'); this.auto = new Sezione('gl-elenco')
-    this.scrive = new Risposta(azioni, { libera: true, manda: (r, { testo, copia }) => azioni.invia({ attore: r.attore, testo, ...(copia && { copia }) }) })
+    this.scrive = new Risposta(azioni, { libera: true, manda: (r, { testo, copia, giro, conferma }) => azioni.invia({ attore: r.attore, testo, giro, conferma, ...(copia && { copia }) }) })
     this.messaggio = new Sezione('gl-messaggio', this.scrive.el)
     this.aiutoGatto = el('p', { class: 'gl-aiuto' })
     this.gatti = el('div', { class: 'gl-gatti', role: 'group' }); this.colori = el('div', { class: 'gl-colori', role: 'group' })
@@ -291,16 +291,16 @@ export class Libro {
     this._armadio = [p, v, L.gatto].join('/')
     const casella = (i, dove, scelta, dice) => {
       let b = dove.children[i]
-      if (!b) dove.append((b = el('button', { class: 'gl-casella', 'data-k': dove.className + i, onclick: () => (dove === this.gatti ? this.cambia(i, null) : this.cambia(null, i)) }, el('canvas', { width: '232', height: '232', 'aria-hidden': 'true' }))))
+      if (!b) dove.append((b = el('button', { class: 'gl-casella', 'data-k': dove.className + i, onclick: () => (dove === this.gatti ? this.cambia(SCEGLIBILI[i], null) : this.cambia(null, i)) }, el('canvas', { width: '232', height: '232', 'aria-hidden': 'true' }))))
       b.setAttribute('aria-pressed', String(scelta)); b.setAttribute('aria-label', dice); b.title = dice
       return b
     }
     // Uno alla volta: ogni foglio è grande. Un gatto senza immagine non si offre.
     const colori = Array.from({ length: COLORI }, (_, i) => casella(i, this.colori, i === v, L.coloreN(i + 1)))
-    const gatti = Array.from({ length: GATTI }, (_, i) => casella(i, this.gatti, i === p, L.gattoN(i + 1)))
+    const gatti = SCEGLIBILI.map((g, i) => casella(i, this.gatti, g === p, L.gattoN(i + 1)))
     const giro = (this._giro = {})
     ;(async () => {
-      for (const [b, pp, vv] of [...gatti.map((b, i) => [b, i, 0]), ...colori.map((b, i) => [b, p, i])]) {
+      for (const [b, pp, vv] of [...gatti.map((b, i) => [b, SCEGLIBILI[i], 0]), ...colori.map((b, i) => [b, p, i])]) {
         if (this._giro !== giro) return
         const c = await ritrai(b.firstChild, this.azioni, pp, vv, 4, true)
         b.hidden = c === false

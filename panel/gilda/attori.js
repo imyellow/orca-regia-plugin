@@ -75,7 +75,8 @@ export class Attore {
     if (dati.stato === 'aspetta' || dati.stato === 'errore') this.smette()
     return dati.stato
   }
-  esci(porta) { this.esce = true; this.copione = []; this.emote = null; this.fila = this.d.piccolo || (this.d.stato === 'riposo' && !this.fuori) ? [] : this.strada(porta); this.fuori = true }
+  /** `qui`: it is not gone, it only has no place in the hall any more. It fades where it is: nothing happened to walk for. */
+  esci(porta, qui = false) { this.esce = true; this.copione = []; this.emote = null; this.fila = qui || this.d.piccolo || (this.d.stato === 'riposo' && !this.fuori) ? [] : this.strada(porta); this.fuori = true }
 
   passa(dt, t) {
     this.salto = 0; this.trema = 0

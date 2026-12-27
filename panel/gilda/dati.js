@@ -123,7 +123,9 @@ const numero = (v) => Number.isFinite(v) ? v : null
 const valido = (x, n) => Number.isInteger(x) && x >= 0 && x < n
 export const PERSONAGGI = 18
 const PICCOLO = 15, ASSISTENTE = 16
-const comuni = Array.from({ length: PERSONAGGI }, (_, i) => i).filter(p => p !== PICCOLO && p !== ASSISTENTE)
+/** The cats a person can pick: all but the kittens' own, which `assegna` would take back. */
+export const SCEGLIBILI = Array.from({ length: PERSONAGGI }, (_, i) => i).filter(p => p !== PICCOLO)
+const comuni = SCEGLIBILI.filter(p => p !== ASSISTENTE)
 const voltoValido = (f) => record(f) && valido(f.p, PERSONAGGI) && valido(f.v, 6) && numero(f.visto) !== null && f.visto >= 0
 
 function preferito(chiavi, volti, q) {
@@ -203,7 +205,49 @@ function indiceExtra(extra) {
   }
 }
 
-function attore(a, b, chiave, ora, e, volto, quando) {
+/** Only the seconds are known, not the start: worked out at every reading, it would move a little each time. */
+const stimato = (a) => numero(a.da) === null && numero(a.daSecondi) !== null
+
+/**
+ * What one snapshot does not say about the one before: who is who, and when a wait began. `prima` is what this returned
+ * last time. Without a terminal an agent is known by its title: when the title changes, it keeps the key it had. A wait
+ * known only by its seconds keeps the start worked out first, until the seconds go back: then it is another wait.
+ */
+export function continuita(prima = new Map(), q, extra) {
+  const trova = indiceExtra(extra), ora = new Map()
+  for (const p of lista(q?.progetti).filter(record)) for (const a of lista(p.agenti).filter(record)) {
+    const k = chiaveAttore(a, p.nome), senza = !a.bot && !stringa(a.terminale)
+    if (!ora.has(k)) ora.set(k, {
+      chiave: k, sessione: senza ? stringa(trova(a)?.sessione) : '', da: null, secondi: a.stato === 'aspetta te' && stimato(a) ? a.daSecondi : null,
+      posto: senza && stringa(a.cartella) ? JSON.stringify([p.nome, a.cartella, a.agente, a.server]) : ''
+    })
+  }
+  const spariti = [...prima].filter(([k, v]) => v.posto && !ora.has(k)).map(([, v]) => v)
+  const era = new Map([...ora].filter(([k]) => prima.has(k)).map(([k, x]) => [x, prima.get(k)]))
+  const lega = (x, v) => { era.set(x, v); spariti.splice(spariti.indexOf(v), 1) }
+  let nuovi = [...ora.values()].filter(x => x.posto && !era.has(x))
+  for (const x of nuovi) { const v = spariti.find(v => x.sessione && v.sessione === x.sessione); if (v) lega(x, v) }
+  // Where a session is missing: one title gone and one come, in the same folder and with the same kind of agent.
+  nuovi = nuovi.filter(x => !era.has(x))
+  for (const x of nuovi) {
+    const v = spariti.filter(v => v.posto === x.posto)
+    if (v.length === 1 && !(x.sessione && v[0].sessione) && nuovi.filter(y => y.posto === x.posto).length === 1) lega(x, v[0])
+  }
+  const prese = new Set()
+  for (const [x, v] of era) {
+    x.chiave = v.chiave; x.sessione ||= v.sessione
+    if (x.secondi !== null && v.secondi !== null && x.secondi >= v.secondi) x.da = v.da
+    prese.add(x.chiave)
+  }
+  for (const x of ora.values()) {
+    // Somebody new may come with the title another one had at first: that key is still taken.
+    if (!era.has(x)) { while (prese.has(x.chiave)) x.chiave += '+'; prese.add(x.chiave) }
+    if (x.secondi !== null && numero(q.quando) !== null) x.da ??= q.quando - x.secondi * 1000
+  }
+  return ora
+}
+
+function attore(a, b, chiave, ora, e, volto, quando, attesaDa) {
   const botId = stringa(b?.id) || null, impronta = stringa(b?.fotoSua?.impronta), emoji = stringa(b?.emoji)
   const nome = stringa(a.nome), server = stringa(a.server) || stringa(b?.server?.nome)
   const sub = a.vecchio == null && !a.statoVecchio && Number.isInteger(a.subAttivi) && a.subAttivi > 0 ? a.subAttivi : 0
@@ -221,7 +265,7 @@ function attore(a, b, chiave, ora, e, volto, quando) {
   const domanda = pulito(a.domanda, 600), testo = pulito(a.dettaglio, 600)
   // L'inizio dell'attesa deve essere lo stesso anche se le due viste disegnano il quadro in momenti diversi.
   const riferimento = stato === 'aspetta' ? numero(quando) ?? ora : ora
-  const da = turno?.esito === 'corso' && inizio !== null ? inizio : Number.isFinite(a.da) ? a.da : Number.isFinite(riferimento) && Number.isFinite(a.daSecondi) ? riferimento - a.daSecondi * 1000 : null
+  const da = turno?.esito === 'corso' && inizio !== null ? inizio : Number.isFinite(a.da) ? a.da : attesaDa ?? (Number.isFinite(riferimento) && Number.isFinite(a.daSecondi) ? riferimento - a.daSecondi * 1000 : null)
   return {
     chiave, nome, breve: breveDi(nome, server), bot: Boolean(a.bot), botId, stato, anche,
     capo: stringa(e?.capo) || null, aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
@@ -264,14 +308,15 @@ export function scena(q, opzioni = {}) {
   const trova = indiceExtra(opzioni?.extra)
   const bot = new Map(lista(q?.bot).filter((b) => stringa(b?.nome)).map((b) => [b.nome.toLowerCase(), b]))
   const team = lista(q?.team).filter(record)
-  const scelti = new Map(), vuote = [], stanze = []
+  const scelti = new Map(), vuote = [], stanze = [], stimati = new Set()
   const conti = { tutti: 0, lavoro: 0, aspetta: 0, errore: 0, finito: 0, riposo: 0 }
   const progetti = lista(q?.progetti).filter(record).map((p) => {
     const nome = stringa(p.nome)
     const attori = lista(p.agenti).filter(record).map((a) => {
-      const chiave = chiaveAttore(a, nome)
+      const noto = opzioni?.memoria?.get(chiaveAttore(a, nome)), chiave = noto?.chiave ?? chiaveAttore(a, nome)
       const b = a.bot && bot.get(stringa(a.nome).toLowerCase())
-      const nuovo = attore(a, b, chiave, ora, trova(a, b), opzioni?.volti?.[chiave], q.quando)
+      const nuovo = attore(a, b, chiave, ora, trova(a, b), opzioni?.volti?.[chiave], q.quando, noto?.da)
+      if (stimato(a)) stimati.add(nuovo)
       const prima = scelti.get(chiave)
       if (!prima || ordine.indexOf(nuovo.stato) < ordine.indexOf(prima.stato)) scelti.set(chiave, nuovo)
       return nuovo
@@ -292,7 +337,7 @@ export function scena(q, opzioni = {}) {
     attori.sort((a, b) => confronta(a.chiave, b.chiave))
     return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot) }
   })
-  const richieste = daFare(q, progettiVisibili, opzioni?.extra)
+  const richieste = daFare(q, progettiVisibili, opzioni?.extra, stimati)
   for (const r of richieste.slice().reverse()) {
     const a = scelti.get(r.chiave)
     if (a) a.domandaBreve = r.breve
@@ -371,9 +416,20 @@ export function testoRisposta(r, qi, oi) {
   return (prefisso + (domande.length > 1 ? stringa(q.testo) + ' → ' : '') + scelta).replace(/\s+/g, ' ').trim()
 }
 
+/** The options the worker remembers as sent, by question: `{ scelte, quando }`. Its keys are those of `chiaveScelta` in norma.ts. */
+function inviate(q, uid, evento, qs) {
+  const fuori = {}
+  qs.forEach((d, n) => {
+    const chiavi = d.multi ? d.opzioni.map((_, o) => `${uid}:${evento}:${n}:${o}`) : [`${uid}:${evento}:${n}`]
+    const mandate = chiavi.map(k => q?.scelte?.[k]).filter(s => valido(s?.o, d.opzioni.length))
+    if (mandate.length) fuori[n] = { scelte: mandate.map(s => s.o), quando: Math.max(...mandate.map(s => numero(s.quando) ?? 0)) }
+  })
+  return fuori
+}
+
 // Specific requests take precedence over the matching summary or plain
 // waiting state. Two different questions for one person remain distinct.
-function daFare(q, gruppi, extra) {
+function daFare(q, gruppi, extra, stimati) {
   const attori = gruppi.flatMap(g => g.attori)
   const dove = new Map(gruppi.flatMap(g => g.attori.map(a => [a, g.nome])))
   const viste = new Map(), coperti = new Set(), eventi = new Set(), sessioni = new Set()
@@ -388,7 +444,7 @@ function daFare(q, gruppi, extra) {
       id: x.id, tipo: x.tipo, chiave: a?.chiave ?? null, chi: x.chi || a?.nome || '', dove: x.dove || dove.get(a) || '',
       titolo, breve, contesto: stringa(x.contesto),
       quesiti: x.quesiti || [], da: numero(x.da) ?? a?.da ?? null, modo, apri: x.apri || a?.apri || null,
-      item: x.item || null, sessione
+      item: x.item || null, inviate: x.inviate || {}, sessione
     })
     if (a) {
       coperti.add(a)
@@ -408,7 +464,7 @@ function daFare(q, gruppi, extra) {
       eventi.add(JSON.stringify([b.nome, evento, evento ? '' : i.titolo]))
       aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto,
         titolo: d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
-        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) } })
+        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs) })
     }
   }
   for (const e of lista(extra?.agenti).filter(record)) {
@@ -433,7 +489,7 @@ function daFare(q, gruppi, extra) {
     if (!item && coperti.has(a)) continue
     aggiungi(a, { id: stringa(x.chiave) || 'attesa:' + (a?.chiave || stringa(x.chi) + '/' + stringa(x.dove)),
       tipo: item ? 'item' : 'attesa', chi: x.chi, dove: x.dove, titolo: x.titolo, contesto: x.domanda?.contesto,
-      quesiti: quesiti(x.domanda?.domande), da: x.da, apri: x.apri })
+      quesiti: quesiti(x.domanda?.domande), da: stimati.has(a) ? a.da : x.da, apri: x.apri })
   }
   for (const a of attori) {
     if (coperti.has(a) || !['aspetta', 'errore'].includes(a.stato)) continue

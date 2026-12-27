@@ -142,7 +142,7 @@ Messages between agents are read whole by the worker and cut to subject and firs
 
 Only while the Guild is on screen, every few seconds, and only about this computer:
 
-- **The CLI:** `agent list`, `worktree ps --limit 300`, `orchestration worker-list` (every page) and `orchestration worker-show --dispatch <id> --full` for each live worker, several at once, whatever **platform and model** is set to. Each is given half a second.
+- **The CLI:** `agent list`, `worktree ps --limit 300`, `orchestration worker-list` (every page) and `orchestration worker-show --dispatch <id> --full` for each live worker, two at a time, whatever **platform and model** is set to; a worker is asked once, or once a minute while its answer is missing something. Each is given half a second.
 - **Orca's session database,** `agent-session-domain.db` in Orca's data folder on macOS, opened read-only: the model and effort of each session, its current turn, your latest request, the questions, permission requests and plans still pending, and who sent a message to whom in the last two minutes (not its text).
 - **The transcripts of those sessions,** the `.jsonl` files under `~/.claude/projects` and `~/.codex/sessions`: the end of each file, about 1 MB at most, for the model, the effort, the context tokens and the to-do list.
 
@@ -154,7 +154,7 @@ The Queue's command writes only when you picked a bot, or "the bot that asked", 
 
 A second command writes, and only when you click **Apply to bots…** in the Hierarchy view, read the preview and confirm it: `orca orchestration send --from regia --to bot:<id> --type status --subject "Regia · hierarchy rules" --body-file -`, once for each bot that has a level. It sends that bot a status message in its Home chat with its rule: its team and level, who it reports to, who it must not write to directly, who reports to it. The body goes on standard input; the names in it are cut to one line each. A bot that already got the same rule is not sent it again (the plugin keeps a fingerprint of the last rule sent to each bot in its storage). It is a message, not a setting: Regia changes no file of any bot. See "Teams and hierarchy".
 
-The third is the Guild's: `orca agent send orca_session_id:<id> <text> --environment local`, only when you type a message to a chat agent (in its details, or answering one that waits for your reply) and send it. **No setting turns this off**: the **Send choices to** menu does not cover it. The text is what you typed, up to 4,000 characters and not starting with `--`; it goes on the command line. Terminal agents cannot be written to this way. The same send is not repeated twice.
+The third is the Guild's: `orca agent send orca_session_id:<id> <text> --environment local`, only when you type a message to a chat agent (in its details, or answering one that waits for your reply) and send it. **No setting turns this off**: the **Send choices to** menu does not cover it. The text is what you typed, up to 4,000 characters and not starting with `--`; it goes on the command line. Terminal agents cannot be written to this way. A send Orca confirmed is not repeated, from another window either; if another text already answered the same wait, the Guild shows that one and keeps yours until you press **Answer again**. When Orca does not say how a send ended, the message may have arrived: the Guild says so and sends it again only after you confirm that it is not in the chat.
 
 ### What a click opens
 
@@ -196,7 +196,7 @@ The bot that receives your choices is picked in the Queue, in the **Send choices
 - **Create bot cards.** When an item that waits on you mentions a Create bot card and has no options of its own, the Queue shows a note on it: Orca draws that card only in the bot's chat, so the note's button opens that bot in Orca, like the item's own link. The chat's title is a hint, not a promise: the card is in the chat the bot posted it from. The proposed bot's name is shown only when the text gives it with `--name` or in bold right after "proposed"; the note is found by its English words.
 - It is up to the bot to record the choice on the item; Orca gives plugins no way to answer an item for you. Nothing is ever chosen for you, not even the recommended option.
 - A question you can answer with several options sends each option on its own.
-- The Guild offers the same options on its board and in a cat's details, and remembers the same way what was sent. **Turn on and send** there changes the same menu, for the Queue too.
+- The Guild offers the same options on its board and in a cat's details, and shows the option that was sent, also when it went out from the Queue or from another window. **Turn on and send** there changes the same menu, for the Queue too.
 
 ### Teams and hierarchy
 

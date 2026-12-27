@@ -2137,7 +2137,9 @@ test('the manifest adds nothing to what 0.8.4 contributed: same capabilities, ex
   assert.deepEqual(m.capabilities.map((c: { kind: string }) => c.kind).sort(), ['agent:read', 'notifications:show', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write'])
   assert.deepEqual(m.contributes.settings.map((x: { key: string }) => x.key), ['queueBot', 'titleFormat', 'laneOrder', 'animations', 'notifications', 'refreshSeconds', 'expectedBots', 'stateFile', 'orcaCli'])
   // customEditors and newFiles are the Guild's big tab (panel/gilda): on purpose, and with no new capability.
-  assert.deepEqual(Object.keys(m.contributes).filter((k) => k !== 'customEditors' && k !== 'newFiles').sort(), ['commands', 'events', 'panels', 'settings', 'statusBarItems'])
+  assert.deepEqual(Object.keys(m.contributes).sort(), ['commands', 'customEditors', 'events', 'newFiles', 'panels', 'settings', 'statusBarItems'])
+  assert.deepEqual(m.contributes.customEditors.map((x: { id: string; extensions: string[] }) => [x.id, x.extensions]), [['guild', ['.gilda']]])
+  assert.deepEqual(m.contributes.newFiles.map((x: { id: string; extension: string }) => [x.id, x.extension]), [['guild', '.gilda']])
 })
 
 test('choices, no bot picked: a click sends nothing; the panel copies the answer and opens the chat', async () => {
