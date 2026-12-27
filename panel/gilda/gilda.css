@@ -81,6 +81,7 @@
 .g-piccolo .g-nome > span { gap: 3px; }
 .g-zampe { display: inline-flex; align-items: center; gap: 1px; color: #ffc9d4 !important; }
 .g-zampe::before { content: ""; width: 1.25em; height: 1.25em; background: url("./arte/emo.webp") 0 100% / 400% 400% no-repeat; }
+.g-aspetta .g-zampe { color: #7a1f3a !important; }
 .g-att.g-att:hover .g-zampe, .g-att.g-att.scelto .g-zampe { color: #a03a52 !important; }
 .g-scivola .g-att { transition: opacity 0.3s, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
 .g-scivola .g-cartello { transition: left 0.7s cubic-bezier(0.22, 1, 0.36, 1), top 0.7s cubic-bezier(0.22, 1, 0.36, 1), width 0.7s; }

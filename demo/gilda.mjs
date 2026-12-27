@@ -99,8 +99,8 @@ function simula(scenario, caseBot, immagine) {
       case 'readme': {
         const a = (i, stato, nome) => agente(i, stato, nome)
         return [casa(),
-          progetto('orbit-api', [a(1, 'al lavoro', 'Rate limits'), a(2, 'al lavoro', 'Load test'), a(5, 'finito', 'Changelog check')]),
-          progetto('field-notes', [a(3, 'al lavoro', 'Offline sync'), a(4, 'al lavoro', 'Release notes')]),
+          progetto('orbit-api', [a(1, 'al lavoro', 'Rate limits'), a(2, 'al lavoro', 'Load test the upload queue at ten times the traffic'), a(5, 'finito', 'Changelog check')]),
+          progetto('field-notes', [a(3, 'al lavoro', 'Keep field notes in sync after a lost connection'), a(4, 'al lavoro', 'Release notes')]),
           progetto('lumen-web', [a(6, 'al lavoro', 'Pricing page copy'), a(7, 'fermo', 'Icon audit')])]
       }
       case 'titles': {

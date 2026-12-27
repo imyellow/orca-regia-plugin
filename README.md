@@ -67,7 +67,7 @@ The Office tab has two looks. **Classic / Guild**, next to **EN / 中文** in th
 
 It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a small `.gilda` file to hold the tab; the plugin writes nothing into it.
 
-**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. Everybody who is working, waiting on you, in error or just done is there, and every bot; of the other agents at rest only the three latest (point at **Resting** to see how many are left out). The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Resting**) fade the others when pressed. **Tavern**, **Square** and **Library** pick the room; the square turns to night with your clock. An agent keeps its cat, and you can give it another one, in six colours, from its details.
+**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. A task title that does not fit on one line takes two; if it is longer still, point at the cat to read all of it. The names of bots, sub-agents and projects stay on one line. Everybody who is working, waiting on you, in error or just done is there, and every bot; of the other agents at rest only the three latest (point at **Resting** to see how many are left out). The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Resting**) fade the others when pressed. **Tavern**, **Square** and **Library** pick the room; the square turns to night with your clock. An agent keeps its cat, and you can give it another one, in six colours, from its details.
 
 **What the picture means.**
 
@@ -427,7 +427,7 @@ To see the Guild without Orca, on invented data: `node demo/gilda.mjs`, then ope
 | `panel/marchi/` | the CLI marks the panel ships, and the list of which provider has one |
 | `panel/regia.js`, `index.html`, `regia.css` | the page: asks for the picture, redraws what changed, runs the clicks |
 | `src/gilda.ts` | the Guild's part of the worker: its extra reads and its message send |
-| `panel/gilda/` | the Guild: `avvio.js` (the Classic / Guild switch), `gilda.js` (the page), `dati.js` (from the picture to the scene), `palco.js`, `teatro.js`, `motore.js` (layout and drawing), `attori.js`, `vita.js`, `strade.js` (the cats), `bacheca.js`, `libro.js` (requests and details), `testi.js` (its texts), `arte/` (its pictures) |
+| `panel/gilda/` | the Guild: `avvio.js` (the Classic / Guild switch), `gilda.js` (the page), `dati.js` (from the picture to the scene), `palco.js`, `righe.js`, `teatro.js`, `motore.js` (layout, the two lines of a title, drawing), `attori.js`, `vita.js`, `strade.js` (the cats), `bacheca.js`, `libro.js` (requests and details), `testi.js` (its texts), `arte/` (its pictures) |
 
 No build step: Orca loads the TypeScript as it is written. Code comments and identifiers are mostly in Italian; what a user sees is in English or Simplified Chinese.
 
