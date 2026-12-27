@@ -35,7 +35,7 @@ function simula(scenario, caseBot, immagine) {
   const sessione = i => 'd0000000-0000-4000-8000-' + String(i).padStart(12, '0')
   function agente(i, stato, nome = lavori[i % lavori.length]) {
     const [tipo, modello] = modelli[i % modelli.length]
-    const subAttivi = leggimi ? (i === 2 ? 3 : 0) : scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
+    const subAttivi = leggimi ? (i === 100 ? 3 : 0) : scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
     const contestoPct = (i * 13 + 17) % 100
     return {
       nome, stato, bot: false, scheda: nome, agente: tipo, modello, sforzo: i % 2 ? 'high' : 'medium',
@@ -61,7 +61,7 @@ function simula(scenario, caseBot, immagine) {
     nome, id: 'demo-' + i, bot: bot.slice(i * 3, i * 3 + 3).map(b => b.id), origine: 'manuale'
   })) : bot.length ? [{ id: 'demo', nome: 'Meridiana', bot: bot.map((b) => b.id), origine: 'auto' }] : []
   const casa = () => progetto('Bots', bot.map((b, i) => ({
-    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3].includes(i)) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
+    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3, 4].includes(i)) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
     cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
   })))
   const voci = [], scelte = {}
@@ -81,16 +81,17 @@ function simula(scenario, caseBot, immagine) {
       priorita: 1, conPallino: true, progetto: 'Aurora', testo: item.titolo, scadenza: null, conOra: false, nato: inizio, oggi: false })
   }
   if (leggimi) {
+    // Atlas leads the team in the middle of the hall, and it is the one that asks.
     const chiede = 'The limit is per key, not per IP. Accept it?'
     const item = {
-      uid: 'demo-6', numero: 6, titolo: 'Review the rate limit pull request', stato: 'needs_you', consegne: [],
-      ultimaAttivita: inizio - 180000, chat: bot[4].chatHome.id,
-      domanda: { evento: 'event-6', chiede, contesto: 'One question on the rate limit design before I approve.', domande: [
+      uid: 'demo-6', numero: 6, titolo: 'Agree on the rate limit', stato: 'needs_you', consegne: [],
+      ultimaAttivita: inizio - 180000, chat: bot[0].chatHome.id,
+      domanda: { evento: 'event-6', chiede, contesto: 'One question on the rate limit design before the team goes on.', domande: [
         { chiede, multi: false, consigliata: 0, opzioni: ['Accept', 'Ask for per-IP too'].map(etichetta => ({ etichetta, dettaglio: '' })) }
       ] }
     }
-    bot[4].item.push(item)
-    voci.push({ ...item, uid: bot[4].id + ':' + item.uid, bot: bot[4].nome, da: item.ultimaAttivita, chi: '',
+    bot[0].item.push(item)
+    voci.push({ ...item, uid: bot[0].id + ':' + item.uid, bot: bot[0].nome, da: item.ultimaAttivita, chi: '',
       priorita: 1, conPallino: false, progetto: 'Orbit API', testo: item.titolo, scadenza: null, conOra: false, nato: inizio, oggi: false })
   }
   let giro = 0
@@ -99,9 +100,9 @@ function simula(scenario, caseBot, immagine) {
       case 'readme': {
         const a = (i, stato, nome) => agente(i, stato, nome)
         return [casa(),
-          progetto('orbit-api', [a(1, 'al lavoro', 'Rate limits'), a(2, 'al lavoro', 'Load test the upload queue at ten times the traffic'), a(5, 'finito', 'Changelog check')]),
-          progetto('field-notes', [a(3, 'al lavoro', 'Keep field notes in sync after a lost connection'), a(4, 'al lavoro', 'Release notes')]),
-          progetto('lumen-web', [a(6, 'al lavoro', 'Pricing page copy'), a(7, 'fermo', 'Icon audit')])]
+          progetto('orbit-api', [a(1, 'al lavoro', 'Rate limits'), a(2, 'al lavoro', 'Load test the upload queue'), a(5, 'finito', 'Changelog')]),
+          progetto('field-notes', [a(3, 'al lavoro', 'Sync notes taken offline'), a(4, 'al lavoro', 'Release notes')]),
+          progetto('lumen-web', [a(6, 'fermo', 'Pricing page copy'), a(7, 'fermo', 'Icon audit')])]
       }
       case 'titles': {
         const s = ['al lavoro', 'al lavoro', 'al lavoro', 'aspetta te', 'al lavoro', 'al lavoro', 'errore', 'al lavoro', 'al lavoro', 'al lavoro', 'aspetta te', 'finito', 'al lavoro', 'al lavoro']
@@ -161,8 +162,8 @@ function simula(scenario, caseBot, immagine) {
 
   const preferenze = { team: squadra, invioScelte: ricco ? { suo: true } : null }
   function capoDi(i) {
-    // Atlas sent five agents out; Nova sent one.
-    if (leggimi) return [1, 2, 3, 4, 6].includes(i) ? sessione(100) : i === 5 ? sessione(103) : null
+    // Atlas sent five agents out.
+    if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
     if (scenario === 'titles') return i < 5 ? sessione(100) : i > 6 && i < 11 ? sessione(6) : null
     if (!ricco && !['many', 'live', 'titlescrowd'].includes(scenario)) return null
@@ -260,7 +261,13 @@ function simula(scenario, caseBot, immagine) {
       onDidChange: cambi.on
     }
   }
-  const aggiornamenti = eventi()
+  const aggiornamenti = eventi(), memoria = archivio()
+  // The cast of the pictures, in its own colours: Atlas, who leads, is the only black and white cat, and no two are alike.
+  if (leggimi) {
+    const cast = { 'bot:Bots/Atlas': 16, 'bot:Bots/Bolt': 12, 'bot:Bots/Echo': 2, 'bot:Bots/Nova': 9, 'bot:Bots/Pixel': 10, 'bot:Bots/Sage': 3 }
+    ;[11, 8, 1, 4, 7, 13, 17].forEach((p, i) => { cast['term_gilda_' + (i + 1)] = p })
+    memoria.set('gilda.volti', Object.fromEntries(Object.entries(cast).map(([k, p]) => [k, { p, v: 0, visto: inizio, mio: true }])))
+  }
   globalThis.__apri = []
   // One real-looking message between two of the `readme` agents (100+ are the bots), and the panel is told to read again.
   globalThis.__post = (da, a) => {
@@ -336,7 +343,7 @@ function simula(scenario, caseBot, immagine) {
       async request(nome, dati = {}) { return structuredClone(risposta(nome, structuredClone(dati))) },
       on(nome, fn) { return aggiornamenti.on((dati) => { if (nome === 'regia.cambiato') fn(dati) }) }
     },
-    storage: archivio(), settings: archivio()
+    storage: memoria, settings: archivio()
   }
   if (scenario === 'live') setInterval(() => {
     giro++

@@ -13,7 +13,7 @@ This repository is a fork of [cryptosecco/orca-regia-plugin](https://github.com/
 - **Three rooms and 17 cats:** a tavern, a square and a library; every agent can be given another cat, in six colours.
 - **A tab of its own** from Orca's `+` menu, and the classic Office always one click away (**Classic / Guild**).
 
-![The Guild: a pixel-art tavern where each agent is a cat at a desk with its name, model and time, kittens in a circle for its sub-agents, and a bar on top saying that one agent needs you](assets/guild-dark.webp)
+![The Guild: a pixel-art tavern where each agent is a cat with its name, model and time. A black and white cat in a green coat leads from the round table in the middle, with a question for you over its head; the cats it started sit at desks on both sides, its sub-agents are kittens in a circle in front of it, and a bar on top says that one agent needs you](assets/guild-dark.webp)
 
 The pictures on this page are mock-ups: the panel itself, on invented bots and projects.
 
@@ -85,7 +85,7 @@ It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a sm
 | A cat walking in by the door, or out | an agent appeared, or left |
 | Drinking, chatting, playing the lute, dancing, sleeping in a chair; a mouse, butterflies, flying books | nothing: they are there for life in the hall |
 
-![Two agents have walked over to the cat that started them to report, and their own desks are empty](assets/guild-handover-dark.webp)
+![Two agents have walked over to the black and white cat that started them, one on each side, and hand it their scrolls; their own desks are empty](assets/guild-handover-dark.webp)
 
 **Answering.** What waits on you is on the board above the hall, and in the cat's details: items, questions, permission requests, plans to approve, chats waiting for your reply and errors. The options of an item are buttons and follow the same **Send choices to** menu as the Queue (see "Choices"). With nobody picked, the Guild says that sending is off and offers **Turn on and send**, which sets that menu to "the bot that asked", or **Copy and open chat**. A chat agent that waits for your reply can be answered in a text box. Questions asked inside a session, permission requests and plans are shown, and answered only in their own chat: the button opens it.
 
@@ -93,7 +93,7 @@ It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a sm
 
 **Details.** A click on a cat opens its page: its state, task and latest request, the tool in use, its to-do list, model, effort and context tokens, its pull request, its sub-agents, the agents it started, open items and automations, a box to send it a message (chat agents only) and **Open chat**. Each line is there only when something says it.
 
-![The details of a bot that needs an answer: its question with two options as buttons, its latest request and what it runs on](assets/guild-answer-dark.webp)
+![The details of the bot that needs an answer, the black and white cat in a green coat: its question with two options as buttons, what it is doing and its latest request](assets/guild-answer-dark.webp)
 
 The Guild has its own colours: the **[ prefs ]** box does not change it. It is in English and Simplified Chinese, and it stands still when your system asks to reduce motion or the **Animations** setting is off. Its cats and rooms are pictures made with an AI image model for this fork.
 
