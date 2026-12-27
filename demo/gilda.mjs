@@ -1,0 +1,320 @@
+// node demo/gilda.mjs [port] — http://127.0.0.1:8787/?s=mixed
+import { readFile, realpath } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { extname, join, sep } from 'node:path'
+import { BOTS } from './demo.mjs'
+
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user']
+const pannello = await realpath(new URL('../panel/', import.meta.url))
+const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
+
+// Tutto ciò che serve alla pagina è qui dentro. Ogni scheda ha il proprio
+// orologio, archivio e registro di clic, senza coinvolgere il worker di Orca.
+function simula(scenario, caseBot, immagine) {
+  const inizio = Date.now()
+  const lavori = [
+    'Implement keyboard shortcuts', '调查固定星的距离', 'Monitor staging servers', '分析每日流量',
+    'Review pull request', 'テストを実行', '部署预览环境', 'Design map icons',
+    '翻译操作手册', '核对付款记录', '拆解下周任务', '返信メール', 'Fix scrolling bug', '北斗七星'
+  ]
+  const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
+  const ricco = ['mixed', 'busy'].includes(scenario)
+  const modelli = [['Codex', 'gpt-6.3-astra'], ['Claude Code', 'claude-sonnet-5-6'], ['Gemini', 'gemini-flash'], ['Claude Code', 'claude-opus-5-6']]
+  const sessione = i => 'd0000000-0000-4000-8000-' + String(i).padStart(12, '0')
+  function agente(i, stato, nome = lavori[i % lavori.length]) {
+    const [tipo, modello] = modelli[i % modelli.length]
+    const subAttivi = scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
+    const contestoPct = (i * 13 + 17) % 100
+    return {
+      nome, stato, bot: false, scheda: nome, agente: tipo, modello, sforzo: i % 2 ? 'high' : 'medium',
+      dettaglio: '**' + nome + '** · ' + ['第一阶段', '第二阶段', '第三阶段'][i % 3],
+      domanda: stato === 'aspetta te' ? '是否继续下一步？' : '',
+      da: inizio - (i + 1) * 37000, daSecondi: null, inSfondo: i % 4 === 1,
+      contesto: contestoPct * 2000, finestra: 200000, contestoPct, cacheScade: null,
+      ruolo: 'worker', inOrca: true, terminale: 'term_gilda_' + i, cartella: '~/demo/sede-' + i,
+      tocca: [], subAttivi, subConclusi: 0,
+      sub: Array.from({ length: subAttivi }, (_, j) => ({ cosa: nome + ' #' + (j + 1), modello }))
+    }
+  }
+  const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
+  const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+    id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
+    inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
+    chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
+    fotoSua: i === 0 ? { impronta: 'demo-icon', intera: true } : null,
+    emoji: [null, '🎵', '🎨', '🌟', '🌱', null][i]
+  }))
+  const squadra = scenario === 'user' ? ['Corallo', 'Loto'].map((nome, i) => ({
+    nome, id: 'demo-' + i, bot: bot.slice(i * 3, i * 3 + 3).map(b => b.id), origine: 'manuale'
+  })) : bot.length ? [{ id: 'demo', nome: 'Meridiana', bot: bot.map((b) => b.id), origine: 'auto' }] : []
+  const casa = () => progetto('Bots', bot.map((b, i) => ({
+    ...agente(100 + i, scenario === 'user' && !i ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
+    cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
+  })))
+  const voci = [], scelte = {}
+  if (ricco) {
+    const chiede = '选择哪一种观测模式？'
+    const opzioni = (...nomi) => nomi.map(etichetta => ({ etichetta, dettaglio: etichetta + ' · Aurora' }))
+    const item = {
+      uid: 'demo-7', numero: 7, titolo: '配置北极光观测台', stato: 'needs_you', consegne: [],
+      ultimaAttivita: inizio - 200000, chat: bot[0].chatHome.id,
+      domanda: { evento: 'event-7', chiede, contesto: '下一轮观测即将开始。', domande: [
+        { chiede, multi: false, consigliata: 1, opzioni: opzioni('广角', '标准', '微距') },
+        { chiede: '需要哪些输出？', multi: true, consigliata: null, opzioni: opzioni('星图', '日志', '缩略图') }
+      ] }
+    }
+    bot[0].item.push(item)
+    voci.push({ ...item, uid: bot[0].id + ':' + item.uid, bot: bot[0].nome, da: item.ultimaAttivita, chi: '',
+      priorita: 1, conPallino: true, progetto: 'Aurora', testo: item.titolo, scadenza: null, conOra: false, nato: inizio, oggi: false })
+  }
+  let giro = 0
+  function progetti() {
+    switch (scenario) {
+      case 'empty': return [progetto('Archivio', [])]
+      case 'one': return [progetto('Faro', [agente(0, 'al lavoro')])]
+      case 'many': {
+        let da = 0
+        return Array.from({ length: 9 }, (_, i) => {
+          const gruppo = serie(i < 6 ? 7 : 6, da)
+          da += gruppo.length
+          return progetto('Porto ' + (i + 1), gruppo)
+        })
+      }
+      case 'user': {
+        const nomi = ['极光导航系统 Aurora · 北境观测台与跨海航线联合调度', '潮汐研究 Tidepool · 海岸观测档案迁移计划', '星云图册 Nebula · 夜空标注与双语出版']
+        const team = (i, da, n, attivi) => progetto('ABC'[i] + ' · ' + nomi[i], Array.from({ length: n }, (_, j) =>
+          agente(da + j, j < attivi ? 'al lavoro' : da + j === 6 ? 'finito' : 'fermo', lavori[da + j] + ' · ' + nomi[i])))
+        return [casa(), team(0, 0, 7, 6), team(1, 7, 1, 1), team(2, 8, 2, 0)]
+      }
+      case 'busy': {
+        let da = 0
+        return [casa(), ...['Porto', 'Luna', 'Riva', 'Marea', 'Tramonto', 'Bosco'].map((nome, i) => {
+          const gruppo = serie([18, 10, 8, 6, 5, 4][i], da)
+          da += gruppo.length
+          return progetto(nome, gruppo)
+        })]
+      }
+      case 'mixed': return [casa(), progetto('Aurora', serie(7)), progetto('Tramontana', serie(7, 7))]
+      case 'longnames': {
+        const lungo = '极地观测站跨区域协作与星图校准计划 '.repeat(6)
+        const long = 'Northern Observatory International Reference Catalogue '.repeat(4)
+        return [progetto(lungo, [lungo, long, 'https://example.org/maps/constellations/天鹅座?zoom=3'].map((nome, i) => ({
+          ...agente(i, stati[i], nome), dettaglio: (long + lungo).repeat(6), domanda: i === 1 ? lungo.repeat(8) + '？' : ''
+        }))), progetto(long, [agente(3, 'finito', long + lungo)])]
+      }
+      case 'live': {
+        const turno = giro % 3
+        const mobili = [agente(0, stati[turno]), agente(1, 'al lavoro'), agente(2, 'al lavoro')]
+        const uscita = agente(3 + turno, 'al lavoro')
+        if (giro) mobili[0].da = uscita.da = inizio + giro * 6000
+        return [progetto('Marea', mobili), progetto('Faro', [uscita, agente(8, 'fermo'), agente(9, 'fermo')])]
+      }
+      default: return [
+        casa(),
+        progetto('Meridiano', serie(6, 0, 'al lavoro')),
+        progetto('星图', serie(2, 6, 'fermo')), progetto('Bussola', [agente(8, 'finito')])
+      ]
+    }
+  }
+
+  const preferenze = { team: squadra, invioScelte: ricco ? { suo: true } : null }
+  function capoDi(i) {
+    if (scenario === 'user') return i < 7 ? sessione(100) : null
+    if (!ricco && scenario !== 'many' && scenario !== 'live') return null
+    // Include a malformed cycle alongside a real two-level dispatch.
+    if (i === 8 || i === 9) return sessione(17 - i)
+    if (ricco && i === 0) return sessione(100)
+    if (i === 1 || (i >= 3 && i <= 5)) return sessione(0)
+    if (i === 2) return sessione(1)
+    if (i >= 10 && i < 100 && i % 10 > 0 && i % 10 < 6) return sessione(i - i % 10)
+    return null
+  }
+  function extra() {
+    const agenti = progetti().flatMap(p => p.agenti).map(a => {
+      const i = a.bot ? 100 + bot.findIndex(b => b.nome === a.nome) : Number(a.terminale.slice(11))
+      const id = sessione(i)
+      const aiutanti = a.sub.map((sub, j) => ({
+        id: id + '-helper-' + j, tipo: 'agente', nome: sub.cosa, modello: sub.modello,
+        stato: 'lavoro', da: scenario === 'live' ? inizio + giro * 6000 : a.da
+      }))
+      const veglia = scenario === 'user' && i === 7
+      if (veglia) aiutanti.push({ id: 'sync', tipo: 'comando', nome: 'Sync tide records', modello: '', stato: 'lavoro', da: a.da })
+      const domande = []
+      if (ricco && a.terminale === 'term_gilda_1') domande.push({
+        tipo: 'domanda', id: 'ask-1', titolo: 'AskUserQuestion', testo: '选择观测站', da: a.da,
+        quesiti: [{ testo: '首选观测站？', multi: false, opzioni: ['North', 'East'].map(etichetta => ({ etichetta, dettaglio: '' })) }]
+      })
+      if (ricco && a.terminale === 'term_gilda_5') domande.push({
+        tipo: 'permesso', id: 'perm-5', titolo: '读取权限', testo: '允许读取观测档案？', da: a.da, quesiti: []
+      })
+      if (ricco && a.terminale === 'term_gilda_6') domande.push({
+        tipo: 'piano', id: 'plan-6', titolo: '核准迁移计划', testo: '先验证目录，再迁移索引。', da: a.da, quesiti: []
+      })
+      const attivo = a.stato === 'al lavoro', finito = a.stato === 'finito', errore = a.stato === 'errore'
+      const fine = finito || errore || veglia ? inizio - 5000 : null
+      return {
+        sessione: id, capo: capoDi(i), aiutanti, chiavi: [a.terminale || id, 'orca_session_id:' + id], modello: a.modello, sforzo: a.sforzo,
+        contesto: a.contesto, richiesta: a.nome, strumento: attivo && !veglia ? { nome: 'Read', cosa: 'catalogue.csv' } : null,
+        turno: a.stato === 'fermo' ? null : { da: a.da, fine, esito: finito || veglia ? 'riuscito' : errore ? 'fallito' : 'corso' },
+        nonLetto: finito || errore, domande, risponde: true,
+        todo: attivo && !veglia ? { fatti: 2, totale: 5, ora: '校验观测数据' } : null,
+        pr: ricco && a.terminale === 'term_gilda_0' ? { numero: 42, titolo: 'Aurora', stato: 'open', controlli: 'passing', url: 'https://example.org/pull/42' } : null
+      }
+    })
+    // Ogni sei secondi qualcuno scrive davvero a qualcuno: chi lavora al suo capo, o il capo a lui, o un sub-agente a chi l'ha chiamato.
+    const giri = Math.floor((Date.now() - inizio) / 6000), coppie = agenti.filter(a => a.capo).map(a => [a.sessione, a.capo])
+    for (const a of agenti) for (const x of a.aiutanti) if (x.tipo === 'agente') coppie.push([a.sessione + '/' + x.id, a.sessione])
+    const posta = coppie.length && !location.search.includes('muti') ? Array.from({ length: Math.min(giri, 10) }, (_, k) => {
+      const n = giri - k, [da, a] = coppie[(n * 5) % coppie.length]
+      return { id: 'm' + n, da: n % 3 ? da : a, a: n % 3 ? a : da, quando: inizio + n * 6000 }
+    }) : []
+    return { quando: Date.now(), agenti, posta }
+  }
+  function quadro() {
+    const quando = Date.now(), stanze = progetti()
+    const tutti = stanze.flatMap((p) => p.agenti)
+    const conta = (s) => tutti.filter((a) => a.stato === s).length
+    const attese = stanze.flatMap((p) => p.agenti.filter((a) => a.stato === 'aspetta te').map((a) => ({
+      chiave: a.terminale, origine: 'agente', chi: a.nome, dove: p.nome, titolo: a.domanda,
+      domanda: null, da: a.da, apri: { percorso: a.cartella, terminale: a.terminale }
+    })))
+    for (const v of voci) attese.push({ chiave: 'item:' + v.uid + ':' + v.domanda.evento, origine: 'item', chi: v.bot,
+      dove: v.progetto, titolo: v.titolo, domanda: v.domanda, da: v.da, apri: null })
+    return {
+      quando, fermo: false, bot, progetti: stanze, attese, ...preferenze,
+      fonti: {
+        cli: { ok: true, quando, errore: null }, motore: { ok: true, aggiornato: quando, errore: null, spento: false },
+        ufficioDa: 'motore', incrociDisponibili: true
+      },
+      conteggi: { agenti: tutti.length, lavoro: conta('al lavoro'), aspettano: attese.length, errori: conta('errore'), incroci: 0 },
+      coda: { bot: '', diTutti: true, presente: true, voci, aspettano: voci.length, decidi: voci.map(v => v.uid), oggi: 0, inCorso: 0, progetti: voci.map(v => v.bot) },
+      botInArrivo: [], automazioni: [], messaggi: [], schede: [], incroci: [], zone: [], scelte, violazioni: []
+    }
+  }
+
+  function eventi() {
+    const ascoltatori = new Set()
+    return {
+      on(fn) {
+        ascoltatori.add(fn)
+        const dispose = () => ascoltatori.delete(fn)
+        return Object.assign(dispose, { dispose })
+      },
+      invia(dati) { for (const fn of ascoltatori) fn(dati) }
+    }
+  }
+  function archivio() {
+    const valori = new Map(), cambi = eventi()
+    return {
+      async get(key) { return structuredClone(valori.get(key)) },
+      async set(key, value) {
+        valori.set(key, structuredClone(value))
+        cambi.invia({ key })
+      },
+      onDidChange: cambi.on
+    }
+  }
+  const aggiornamenti = eventi()
+  globalThis.__apri = []
+  globalThis.__inviati = []
+  const ricevute = new Set()
+  function risposta(nome, dati) {
+    switch (nome) {
+      case 'regia.quadro':
+      case 'regia.aggiorna': return quadro()
+      case 'regia.apri':
+        globalThis.__apri.push(structuredClone(dati))
+        return { aperto: true, come: dati.chat ? 'chat' : dati.terminale ? 'terminale' : 'scheda' }
+      case 'regia.foto': {
+        const sua = bot.find((b) => b.id === dati.bot)?.fotoSua
+        return sua ? { impronta: sua.impronta, url: immagine } : null
+      }
+      case 'regia.lingua':
+        if (dati.lingua) preferenze.linguaScelta = { lingua: dati.lingua, quando: Date.now() }
+        return { linguaScelta: preferenze.linguaScelta ?? null }
+      case 'regia.registro': return { stato: 'sconosciuta', nome: '', testo: '' }
+      case 'gilda.extra': return extra()
+      case 'gilda.invia': {
+        const testo = typeof dati.testo === 'string' ? dati.testo.trim() : ''
+        if (!extra().agenti.some(a => a.sessione === dati.sessione && a.risponde) || !testo || Array.from(testo).length > 4000 || !dati.richiesta) return { stato: 'errore', motivo: 'input' }
+        if (!ricevute.has(dati.richiesta)) globalThis.__inviati.push({ ...dati, testo })
+        ricevute.add(dati.richiesta)
+        return { stato: 'inviata' }
+      }
+      case 'regia.scelta': {
+        if (!preferenze.invioScelte) return { stato: 'spento' }
+        const v = voci.find(v => v.uid === dati.item && v.domanda.evento === dati.evento)
+        const domanda = v?.domanda.domande[dati.q]
+        if (!domanda?.opzioni[dati.o]) return { stato: 'cambiata', motivo: 'opzione' }
+        const k = [dati.item, dati.evento, dati.q, ...(domanda.multi ? [dati.o] : [])].join(':')
+        if (scelte[k]) return { stato: 'inviata', ...scelte[k], gia: true }
+        scelte[k] = { o: dati.o, quando: Date.now() }
+        globalThis.__inviati.push(dati)
+        return { stato: 'inviata', ...scelte[k] }
+      }
+      case 'regia.botScelte': {
+        const b = bot.find((b) => b.id === dati.bot)
+        preferenze.invioScelte = b ? { id: b.id, bot: b.nome } : dati.bot === 'owner' ? { suo: true } : null
+        return { invioScelte: preferenze.invioScelte }
+      }
+      case 'regia.server':
+        if (dati.server) preferenze.serverScelto = { nome: dati.server, via: dati.server }
+        else delete preferenze.serverScelto
+        return { serverScelto: preferenze.serverScelto ?? null }
+      case 'regia.team.salva':
+        preferenze.team = dati.team.length ? dati.team.map((t) => ({ ...t, origine: 'manuale' })) : squadra
+        return { team: preferenze.team, violazioni: [] }
+      case 'regia.gerarchia.salva':
+        if (dati.gerarchia) preferenze.gerarchia = { ...dati.gerarchia, salvata: Date.now() }
+        else delete preferenze.gerarchia
+        return risposta('regia.gerarchia.leggi')
+      case 'regia.gerarchia.leggi':
+        return { team: preferenze.team, gerarchia: preferenze.gerarchia ?? null, violazioni: [] }
+      case 'regia.gerarchia.applica': return dati.conferma ? { esiti: [] } : { impronta: 'demo', regole: [] }
+      default: throw new Error('Richiesta sconosciuta: ' + nome)
+    }
+  }
+  globalThis.orca = {
+    plugin: {
+      async request(nome, dati = {}) { return structuredClone(risposta(nome, structuredClone(dati))) },
+      on(nome, fn) { return aggiornamenti.on((dati) => { if (nome === 'regia.cambiato') fn(dati) }) }
+    },
+    storage: archivio(), settings: archivio()
+  }
+  if (scenario === 'live') setInterval(() => {
+    giro++
+    aggiornamenti.invia({ quando: Date.now() })
+  }, 6000)
+}
+
+const tipi = {
+  '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp',
+  '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.wasm': 'application/wasm'
+}
+const server = createServer(async (req, res) => {
+  const errore = (codice) => res.writeHead(codice).end()
+  if (!['GET', 'HEAD'].includes(req.method)) return errore(405)
+  try {
+    const [percorso, query] = req.url.split('?', 2)
+    const via = decodeURIComponent(percorso)
+    if (!via.startsWith('/') || via.includes('\\') || via.includes('\0') || via.split('/').includes('..')) return errore(400)
+    const file = await realpath(join(pannello, via === '/' ? 'index.html' : via))
+    if (!file.startsWith(pannello + sep)) return errore(403)
+    let dati = await readFile(file)
+    if (file === join(pannello, 'index.html') || file === join(pannello, 'gilda', 'scheda.html')) {
+      const s = new URLSearchParams(query).get('s')
+      const args = JSON.stringify([scenari.includes(s) ? s : 'normal', Object.values(BOTS), foto]).replaceAll('<', '\\u003c')
+      const script = `<script>(${simula})(...${args})</script>\n    `
+      dati = dati.toString().replace(/<script type="module" src="\.\/(?:regia|scheda)\.js">/, (tag) => script + tag)
+    }
+    res.writeHead(200, { 'Content-Type': tipi[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' })
+    res.end(dati)
+  } catch (e) {
+    errore(e instanceof URIError ? 400 : 404)
+  }
+})
+server.listen(Number(process.argv[2] ?? 8787), '127.0.0.1', () => {
+  console.log(`http://127.0.0.1:${server.address().port}/?s=normal  (${scenari.join(', ')})`)
+})

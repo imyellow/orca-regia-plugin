@@ -1,0 +1,148 @@
+/* La bacheca delle richieste e il libro di un agente. Colori e caratteri vengono da gilda.css (.gilda).
+   Carta tagliata a punta, fasce d'inchiostro che sfumano, gemme a rombo: nessun angolo tondo.
+   clip-path taglia anche il contorno del fuoco: dove c'è una punta, il fuoco è un'ombra interna. */
+.gilda :is(.g-bacheca, .g-libro) { --ink3: #6a4c2c; --fascia: #2a1b10; --punta: 9px; box-sizing: border-box; color: var(--inch); font: 13px/1.5 var(--testi); }
+.gilda :is(.g-bacheca, .g-libro) :is(*, *::before, *::after) { box-sizing: border-box; }
+.gilda :is(.g-bacheca, .g-libro) :is(p, h2, h3, h4, ul, dl, dd) { margin: 0; padding: 0; }
+.gilda :is(.g-bacheca, .g-libro) ul { list-style: none; }
+.gilda :is(.g-bacheca, .g-libro) button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; margin: 0; padding: 0; cursor: pointer; text-align: inherit; letter-spacing: normal; text-transform: none; }
+.gilda :is(.g-bacheca, .g-libro) [hidden] { display: none !important; }
+.gilda :is(.g-bacheca, .g-libro) button:focus-visible { outline: 2px solid var(--inch); outline-offset: 1px; }
+.g-nascosto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ——— Tasti ——— */
+.gilda .g-tasto { --f: var(--ambra); display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 5px 20px !important; font-weight: 600 !important; line-height: 1.35 !important; color: #2e1a02; background: linear-gradient(#ffd070, var(--f) 55%, #ef9d16) !important; clip-path: polygon(var(--punta) 0, calc(100% - var(--punta)) 0, 100% 50%, calc(100% - var(--punta)) 100%, var(--punta) 100%, 0 50%); transition: filter 0.12s; }
+.gilda .g-tasto.piano { color: var(--inch); background: #d3b884 !important; }
+.gilda .g-tasto:hover { filter: brightness(1.07); } .gilda .g-tasto:active { filter: brightness(0.93); }
+.gilda .g-tasto:focus-visible { outline: none !important; box-shadow: inset 0 0 0 3px #3b2715; }
+.gilda .g-tasto[aria-disabled="true"] { color: #5b4326; background: #d9c69c !important; cursor: default; filter: none; }
+.gilda .g-filo { color: #6b3a06 !important; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; font-size: 12.5px !important; }
+.gilda .g-filo:hover { color: var(--inch) !important; text-decoration-thickness: 2px; }
+.gilda .g-freccia { display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; } .gilda .g-freccia:disabled { opacity: 0.35; cursor: default; }
+.gb-freccia { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+
+/* ——— La bacheca ——— */
+.g-bacheca { container: bacheca / inline-size; position: relative; padding: 8px 10px 12px; }
+.gb { position: relative; max-width: 1180px; margin: 0 auto; filter: drop-shadow(0 3px 10px #000a); }
+/* Il nastro ambra: si vede da lontano, aperto o ridotto. */
+.gb-nastro { position: relative; z-index: 1; display: flex; align-items: center; gap: 2px; min-height: 38px; padding: 0 18px 0 14px; color: #2e1a02; background: linear-gradient(#ffd477, var(--ambra) 50%, #f3a31b); clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 12px 100%, 0 50%); }
+.gb-nastro::after { content: ""; position: absolute; inset: 3px 0; pointer-events: none; border: solid #7a4a0a66; border-width: 1px 0; }
+.gb-nastro > * { position: relative; z-index: 1; }
+.gilda .g-bacheca .gb-capo { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 38px; }
+.gilda .g-bacheca .gb-nastro button:focus-visible { outline: 2px solid #2e1a02; outline-offset: -4px; }
+.gb-segno { flex: none; width: 24px; height: 24px; display: grid; place-items: center; font: 800 15px/1 var(--titoli); color: #ffe3a3; background: #4a1d08; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.gb-dice { min-width: 0; display: flex; align-items: baseline; gap: 10px; } .gb-titolo { font: 700 15px/1.3 var(--titoli); white-space: nowrap; }
+.gb-breve { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.gb-pagine { display: inline-flex; align-items: center; flex: none; } .gb-conta { min-width: 38px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gb-piega svg { transition: rotate 0.2s; } .ridotta .gb-piega svg { rotate: 180deg; }
+.chiama .gb-nastro { animation: gb-lampo 0.55s ease-in-out 3; } .chiama .gb-foglio { animation: gb-scende 0.28s ease-out; }
+@keyframes gb-lampo { 50% { filter: brightness(1.28) saturate(1.2); } }
+@keyframes gb-scende { from { translate: 0 -10px; opacity: 0; } }
+/* Il foglio: un bordo d'inchiostro, e dentro la carta con la stessa sagoma a punte. */
+.gb-foglio { --sagoma: polygon(7px 0, calc(100% - 7px) 0, calc(100% - 7px) calc(50% - 14px), 100% 50%, calc(100% - 7px) calc(50% + 14px), calc(100% - 7px) calc(100% - 9px), calc(100% - 16px) 100%, 16px 100%, 7px calc(100% - 9px), 7px calc(50% + 14px), 0 50%, 7px calc(50% - 14px)); margin: -5px 5px 0; padding: 0 1.5px 1.5px; background: var(--inch); clip-path: var(--sagoma); }
+.gb-carta { clip-path: var(--sagoma); padding: 19px 22px 18px 22px; background: radial-gradient(90% 130% at 50% 40%, #0000 55%, #b98d4a4d), radial-gradient(40% 60% at 12% 88%, #c79d5e2e, #0000), var(--carta); }
+.gb-foglio.errore .gb-carta { box-shadow: inset 0 9px 0 #b23a2a; padding-top: 26px; }
+.gb-testa { display: flex; align-items: center; gap: 12px; margin-bottom: 11px; }
+.gb-rombo { flex: none; width: 66px; height: 66px; background: var(--fascia); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); display: grid; place-items: center; }
+.gb-rombo::before { content: ""; grid-area: 1 / 1; width: 62px; height: 62px; background: var(--oro); clip-path: inherit; }
+.gb-rombo > span { grid-area: 1 / 1; width: 57px; height: 57px; background: radial-gradient(circle at 50% 35%, #a5552f, #4a2114); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); overflow: hidden; }
+.gb-rombo canvas { display: block; width: 62px; height: 62px; margin: 1px 0 0 -3px; } canvas.manca { visibility: hidden; }
+.gb-chi-dove { min-width: 0; flex: 1; }
+.gilda .g-bacheca .gb-chi { display: block; max-width: 100%; padding: 2px 26px 2px 11px; margin-left: -2px; font: 600 14px/1.5 var(--titoli); color: #fbeed2; background: linear-gradient(90deg, var(--fascia) 62%, #2a1b10b8); clip-path: polygon(6px 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 6px 100%, 0 50%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gilda .g-bacheca .gb-chi:not(:disabled):hover { color: var(--ambra); } .gilda .g-bacheca .gb-chi:disabled { cursor: default; } .gilda .g-bacheca .gb-chi:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ambra); }
+.gb-riga { display: flex; column-gap: 10px; margin-top: 4px !important; font-size: 12.5px; color: var(--ink3); }
+.gb-riga b { flex: none; color: #8a2c10; font-weight: 600; } .gb-riga span:not(:empty)::before { content: "◆"; font-size: 6px; vertical-align: 2.5px; margin-right: 10px; color: #a9824a; }
+.gb-dove { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gb-attesa { font-weight: 600; color: var(--inch); white-space: nowrap; }
+
+/* ——— La risposta (bacheca e libro) ——— */
+.gr-chiede { min-width: 0; }
+.gr-domanda { font: 600 16px/1.5 var(--titoli); color: #2c1a0c; overflow-wrap: anywhere; outline: none; white-space: pre-line; max-height: 12em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9824a #0000; }
+.gr-passi { display: flex; align-items: center; gap: 6px; margin: 0 0 4px -7px; font-size: 12.5px; color: var(--ink3); } .gr-passo { white-space: nowrap; }
+.gr-gemme { display: inline-flex; gap: 8px; margin: 0 6px; } .gr-gemme i { width: 8px; height: 8px; rotate: 45deg; box-shadow: inset 0 0 0 1.5px #8d6a3c; } .gr-gemme .fatta { background: #3f7d3f; box-shadow: none; } .gr-gemme .qui { outline: 1.5px solid #b4540b; outline-offset: 2px; }
+.gl-lungo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.gl-lungo.aperto { display: block; max-height: 300px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9824a #0000; }
+.gr-contesto { margin-top: 4px; color: #54391f; } .gl-lungo-tutto .g-filo { margin-top: 2px !important; }
+.gr-corpo { margin-top: 12px; }
+/* Le opzioni sono le voci di un menu: fasce d'inchiostro con la punta a destra. */
+.gr-opzioni { display: grid; gap: 5px; max-height: 340px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9824a #0000; }
+.gilda .gr .gr-op { display: flex; align-items: flex-start; gap: 11px; width: 100%; min-height: 38px; padding: 8px 24px 8px 13px; color: #fbeed2; background: linear-gradient(90deg, #2a1b10, #38261a 60%, #5c452e); clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 5px 50%); transition: background 0.12s, color 0.12s; }
+.gilda .gr .gr-op:hover:not([aria-disabled="true"]) { background: linear-gradient(90deg, #713309, #8d4a10 60%, #a8651e); } .gilda .gr .gr-op:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ambra); }
+.gr-gemma { flex: none; width: 11px; height: 11px; margin: 5px 1px 0 2px; rotate: 45deg; box-shadow: inset 0 0 0 1.5px #cda866; } .gr-op.consigliata .gr-gemma { background: var(--ambra); box-shadow: 0 0 7px #ffb52e99; }
+.gr-op[role="checkbox"] .gr-gemma { width: 14px; height: 14px; margin: 3px 0 0; } .gr-op[role="checkbox"].consigliata .gr-gemma { background: none; box-shadow: inset 0 0 0 1.5px var(--ambra); }
+.gr-op[aria-checked="true"] .gr-gemma { background: var(--ambra) !important; box-shadow: inset 0 0 0 3px #38261a, 0 0 0 1.5px var(--ambra) !important; } .gilda .gr .gr-op[aria-checked="true"] { background: linear-gradient(90deg, #5d2d0a, #6f3c10 60%, #8a5a22); }
+.gr-op[aria-disabled="true"] { cursor: default !important; } .gr-op[aria-disabled="true"]:not(.parte) { opacity: 0.6; } .parte .gr-gemma { background: var(--ambra); animation: gr-gira 0.9s linear infinite; }
+@keyframes gr-gira { to { rotate: 225deg; } }
+.gr-scritta { min-width: 0; overflow-wrap: anywhere; } .gr-etichetta { font-weight: 600; } .gr-scritta small { display: block; font-size: 12px; line-height: 1.45; opacity: 0.88; }
+.gr-scritta em { display: inline-block; margin-left: 9px; padding: 0 7px; font: 600 12px/1.5 var(--testi); color: #2e1a02; background: var(--ambra); clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 50%, calc(100% - 4px) 100%, 4px 100%, 0 50%); white-space: nowrap; }
+/* Solo da leggere: niente fascia, niente punta. */
+.gr-lette { display: grid; gap: 5px; margin-bottom: 10px !important; } .gr-lette li { position: relative; padding-left: 20px; } .gr-lette li::before { content: ""; position: absolute; left: 4px; top: 7px; width: 7px; height: 7px; rotate: 45deg; box-shadow: inset 0 0 0 1.5px #8d6a3c; } .gr-lette .consigliata::before { background: #c77410; box-shadow: none; }
+.gr-testo { display: block; width: 100%; min-height: 62px; max-height: 190px; field-sizing: content; resize: none; margin: 0; padding: 9px 11px; font: 13.5px/1.5 var(--testi); color: #24160a; background: #fffaec; border: 1px solid #7a5b38; border-radius: 0; box-shadow: inset 0 2px 5px #7a5b3840; } .gr-testo::placeholder { color: #735837; opacity: 1; } .gr-testo:focus { outline: 2px solid #b4640b; outline-offset: 0; } .gr-testo:read-only { background: #eadcb9; }
+.gr-azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 11px; } .gr-aiuto { flex: 1; min-width: 100px; font-size: 12px; color: var(--ink3); }
+.gr-nota { margin-top: 9px; color: #54391f; } .gr-nota.errore { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 11px; color: #6f1a0e; background: #f0c3ad; border-left: 3px solid #b23a2a; overflow-wrap: anywhere; } .gr-nota.bene { color: #23571f; font-weight: 600; }
+.gr-nota:first-child { margin-top: 0; } .gr-male { color: #8a1f10; font-weight: 600; }
+.gr-spunta { width: 16px; height: 16px; vertical-align: -3px; margin-right: 5px; fill: none; stroke: currentColor; stroke-width: 2.4; }
+.gr-inviata { display: flex; align-items: center; gap: 12px; color: #1f4d1c; } .gr-inviata > .gr-spunta { flex: none; width: 34px; height: 34px; margin: 0; padding: 8px; color: #f3ffe9; background: #3f7d3f; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); overflow: visible; }
+.gr-inviata div { min-width: 0; overflow-wrap: anywhere; } .gr-inviata b { margin-right: 8px; } .gr-inviata q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; quotes: none; color: var(--inch); font-weight: 600; } .gr-inviata span { font-size: 12.5px; color: #54391f; }
+.gr-spento { display: grid; gap: 2px; padding: 9px 12px; background: #e3cd9e; border-left: 3px solid #b4640b; } .gr-spento b { color: #2c1a0c; }
+@container bacheca (width >= 820px) {
+  .gb-carta { display: grid; grid-template: "chi risponde" auto "chiede risponde" 1fr / minmax(0, 1fr) minmax(0, 1.05fr); gap: 0 34px; padding: 20px 34px 20px 28px; }
+  .gb-carta > .gr { display: contents; } .gb-carta .gr-chiede { grid-area: chiede; } .gb-carta .gr-corpo { grid-area: risponde; margin: 0; align-self: center; }
+}
+@container bacheca (width < 380px) {
+  .gb-riga { flex-wrap: wrap; } .gb-riga .gb-dove:not(:empty) { flex-basis: 100%; } .gb-riga .gb-dove:not(:empty)::before { display: none; }
+  .g-bacheca .gb-carta { padding-inline: 17px; } .gb-nastro { padding-inline: 10px 12px; } .gb-dice { gap: 6px; } .gb-titolo { font-size: 13.5px; } .gb-conta { min-width: 32px; } .g-bacheca .gb-nastro .g-freccia { width: 24px; } .gb-segno { width: 20px; height: 20px; font-size: 13px; } .gb-capo { gap: 6px !important; }
+}
+
+/* ——— Il libro ——— */
+.gilda .g-libro { position: fixed; z-index: 100000; left: var(--gl-x, 0); width: var(--gl-w, 100%); bottom: 0; display: flex; justify-content: center; pointer-events: none; outline: none; animation: gl-sale 0.26s cubic-bezier(0.2, 0.8, 0.3, 1); }
+@keyframes gl-sale { from { translate: 0 60px; opacity: 0; } } @keyframes gl-entra { from { translate: 50px 0; opacity: 0; } }
+/* La legatura: il cuoio con un filo d'oro, il taglio delle pagine, la pagina. */
+.gl-legatura { position: relative; pointer-events: auto; display: flex; flex-direction: column; width: min(100%, 720px); max-height: 78vh; padding: 7px 7px 0; background: linear-gradient(#0000 0 2px, #c9943f 2px 3px, #0000 3px), linear-gradient(90deg, #4a2413, #6b3820 8%, #572b17 92%, #3c1c0e); box-shadow: 0 -6px 26px #000c, 0 0 0 1px #1c0d05; }
+.gl-foglio { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #9a7440 #e3cd9e; background: repeating-linear-gradient(90deg, #cdb27b 0 1px, #efdfb9 1px 3px); padding: 0 5px; }
+.gl-pagina { position: relative; padding: 14px 20px 22px; min-height: 100%; background: radial-gradient(120% 420px at 50% 0, #fff6dc66, #0000), linear-gradient(90deg, #a67c3f59, #0000 22px calc(100% - 22px), #a67c3f59), var(--carta); }
+.gilda .g-libro .gl-chiudi { position: absolute; z-index: 2; top: 13px; right: 20px; width: 32px; height: 32px; display: grid; place-items: center; color: #fbeed2; background: var(--fascia); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); } .gilda .g-libro .gl-chiudi:hover { background: #8a2c10; } .gilda .g-libro .gl-chiudi:focus-visible { outline: none; background: #b4540b; }
+.gl-chiudi svg { width: 13px; height: 13px; }
+.gl-cimasa, .gl-angolo, .gl-rosone { display: block; fill: #8a6533; } .gl-cimasa .filo, .gl-angolo .filo, .gl-rosone .filo { fill: none; stroke: #8a6533; stroke-width: 1; }
+.gl-angolo { position: absolute; top: 6px; left: 6px; width: 38px; height: 38px; opacity: 0.8; } .gl-angolo.dx { left: auto; right: 6px; scale: -1 1; opacity: 0.35; }
+.gl-cimasa { width: min(200px, 82%); height: 22px; margin-bottom: 2px; }
+.gl-testa { display: flex; gap: 14px; align-items: center; padding: 4px 30px 4px 6px; }
+.gl-figura { position: relative; flex: none; width: 124px; height: 142px; } .gl-figura canvas { position: absolute; left: 0; bottom: 21px; width: 124px; height: 124px; filter: drop-shadow(0 2px 1px #3b271566); }
+.gl-rosone { position: absolute; inset: -4px -8px auto; width: 140px; height: 140px; opacity: 0.22; } .gl-piedistallo { position: absolute; left: 12px; bottom: 0; width: 100px; height: 37px; }
+.gl-titoli { min-width: 0; flex: 1; } .gl-titoli h2 { font: 700 19px/1.35 var(--titoli); color: #2c1a0c; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; letter-spacing: normal; text-transform: none; }
+.gl-dove { color: var(--ink3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-stato { white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; margin: 7px 10px 0 0 !important; padding: 2px 13px 2px 10px !important; color: #fbeed2; background: var(--fascia); clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); font-size: 12.5px; }
+.gl-stato i, .gl-elenco li > i { flex: none; width: 8px; height: 8px; rotate: 45deg; background: var(--col, #a08a68); } .gl-stato b { font-weight: 600; } .gl-stato span { font-variant-numeric: tabular-nums; }
+.gl-stato.s-aspetta { color: #2e1a02; background: var(--ambra); } .gl-stato.s-aspetta i { background: #7a2f06; } .gl-stato.s-errore { background: #8e2517; }
+.g-libro .s-lavoro { --col: #4a90d0; } .g-libro .s-aspetta { --col: #d97a06; } .g-libro .s-errore { --col: #c7382a; } .g-libro .s-finito { --col: #3f8a45; } .gl-stato.s-errore i { background: #ffb3a6; } .gl-stato.s-lavoro i { background: var(--blu); } .gl-stato.s-finito i { background: var(--verde); }
+.gl-mestiere { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px !important; font-size: 12.5px; vertical-align: top; line-height: 23px; } .gl-mestiere i { width: 22px; height: 22px; background: url("./arte/icone.webp") calc(var(--c) * 33.3333%) calc(var(--r) * 33.3333%) / 400% 400%; }
+.gl-sez { margin-top: 16px; }
+.gilda .g-libro .gl-sez > :is(h3, summary) { display: flex; align-items: center; gap: 8px; padding: 3px 12px; font: 600 13.5px/1.5 var(--titoli); color: #fbeed2; background: linear-gradient(90deg, #2a1b10, #2a1b10e6 45%, #2a1b1000 96%); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 6px 50%); letter-spacing: normal; text-transform: none; }
+.gl-sez > :is(h3, summary)::before { content: ""; width: 6px; height: 6px; margin-left: 3px; rotate: 45deg; background: var(--oro); }
+.gl-corpo { padding: 9px 4px 0 12px; }
+.gilda .g-libro .gl-chiede > h3 { color: #2e1a02; background: linear-gradient(90deg, var(--ambra) 50%, #ffb52e00 98%); } .gl-chiede > h3::before { background: #7a2f06; } .gl-chiede .gr + .gr { margin-top: 14px; padding-top: 14px; border-top: 1px solid #c4a368; }
+.gl-compito { font-size: 13.5px; -webkit-line-clamp: 5; } .gl-vivo { display: grid; gap: 9px; margin-top: 9px; }
+.gl-strumento { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; } .gl-strumento span, .gl-todo p span, .g-libro dt { flex: none; color: var(--ink3); font-size: 12.5px; } .gl-strumento b { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; } .gl-strumento code { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 12px/1.5 ui-monospace, Menlo, monospace; color: #4a2f16; background: none; padding: 0; }
+.gl-todo > p:first-child { display: flex; gap: 8px; } .gl-ora { overflow-wrap: anywhere; }
+.gl-barra { height: 7px; margin: 4px 0; background: #cbb07b; box-shadow: inset 0 0 0 1px #7a5b38; padding: 1.5px; } .gl-barra i { display: block; height: 100%; background: linear-gradient(90deg, #9c5a12, #d98d1c); } .gl-barra.piena i { background: #b23a2a; }
+.gl-detto { margin-top: 11px; padding: 7px 0 1px 12px; border-left: 2px solid #b98d4a; } .gilda .g-libro .gl-detto h4 { font: 400 12.5px/1.5 var(--testi); color: var(--ink3); letter-spacing: normal; text-transform: none; }
+.g-libro dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; } .g-libro dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 10px; padding: 4px 0; border-bottom: 1px solid #cfb27c; min-width: 0; } .g-libro dl .largo { grid-column: 1 / -1; } .g-libro dl .gl-barra { grid-column: 1 / -1; }
+.g-libro dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-pr-riga { display: flex; gap: 8px; } .gl-pr-riga span { min-width: 0; overflow-wrap: anywhere; } .gl-segni { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12.5px; color: #54391f; } .gl-segni .bene { color: #23571f; font-weight: 600; } .gl-segni .male { color: #8a1f10; font-weight: 600; }
+.gl-elenco ul { display: grid; gap: 6px; } .gl-elenco li { display: grid; grid-template-columns: 8px minmax(0, 1fr); gap: 0 10px; align-items: baseline; } .gl-elenco li > i { translate: 0 -1px; } .gl-elenco li > :is(span, button) { overflow-wrap: anywhere; font-size: 13px !important; } .gl-elenco small { grid-column: 2; font-size: 12px; color: var(--ink3); } .gl-elenco small:empty { display: none; }
+.gl-aiuto { font-size: 12.5px; color: var(--ink3); }
+.libera .gr-corpo { margin: 0; }
+.gl-gatto summary { cursor: pointer; list-style: none; } .gl-gatto summary::-webkit-details-marker { display: none; } .gl-gatto summary::after { content: ""; width: 7px; height: 7px; margin: -4px 0 0 2px; border: solid var(--oro); border-width: 0 2px 2px 0; rotate: 45deg; } .gl-gatto[open] summary::after { rotate: 225deg; margin-top: 4px; } .gl-gatto summary:hover { color: var(--ambra) !important; } .gl-gatto summary:focus-visible { outline: 2px solid #b4540b; outline-offset: 1px; }
+.gl-gatti { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 7px; margin-top: 9px; } .gl-colori { display: grid; grid-template-columns: repeat(6, minmax(0, 54px)); justify-content: center; gap: 7px; margin-top: 12px; padding-top: 13px; border-top: 1px solid #c4a368; }
+.gilda .g-libro .gl-casella { position: relative; aspect-ratio: 1; padding: 2px; background: #e6d2a4; box-shadow: inset 0 0 0 1px #b3935c; } .gl-casella canvas { display: block; width: 100%; height: 100%; } .gilda .g-libro .gl-casella:hover { background: #fff3d3; box-shadow: inset 0 0 0 1px #6a4c2c; }
+.gilda .g-libro .gl-casella[aria-pressed="true"] { background: #fff3d3; box-shadow: inset 0 0 0 2px #3b2715, 0 0 0 2px var(--ambra); } .gl-casella[aria-pressed="true"]::after { content: ""; position: absolute; top: -5px; left: 50%; width: 9px; height: 9px; margin-left: -4.5px; rotate: 45deg; background: var(--ambra); box-shadow: 0 0 0 1.5px #3b2715; }
+.gl-piede { display: flex; justify-content: center; margin: 0 -7px; padding: 9px 16px calc(9px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(90deg, #0b080c80, #0b080cf2 25% 75%, #0b080c80), #2a1409; border-top: 1px solid #c9943f; } .gl-piede .g-tasto { min-width: min(260px, 100%); } .gilda .gl-piede .g-tasto:focus-visible { box-shadow: inset 0 0 0 3px #3b2715, inset 0 0 0 5px #fff; }
+/* In fondo al libro il tasto della chat c'è già. */
+.g-libro .g-tasto.piano[data-k="chat"] { display: none; }
+/* Aperto di fianco, il libro non copre la bacheca: le lascia il posto. */
+.gilda[data-libro="largo"] .g-bacheca { padding-right: 424px; }
+/* Largo: la pagina di destra, col dorso a sinistra. */
+.gilda .g-libro.largo { left: auto; right: calc(var(--gl-x, 0px) + 14px); width: 400px; top: var(--gl-su, 14px); bottom: 14px; animation-name: gl-entra; }
+.largo .gl-legatura { width: 100%; max-height: none; padding: 9px 9px 0 0; box-shadow: 0 8px 34px #000c, 0 0 0 1px #1c0d05; } .largo .gl-piede { margin: 0 -9px 0 0; } .largo .gl-foglio { padding: 0 6px 0 0; }
+.largo .gl-pagina { background: radial-gradient(120% 420px at 50% 0, #fff6dc66, #0000), linear-gradient(90deg, #4a2d12b3, #8b632f66 12px, #0000 44px calc(100% - 20px), #a67c3f4d), var(--carta); padding-left: 28px; } .largo .gl-angolo:not(.dx) { left: 20px; opacity: 0.45; }
+@media (max-width: 359px) { .gl-pagina { padding-inline: 14px; } .gl-figura { width: 84px; height: 104px; } .gl-figura canvas { width: 92px; height: 92px; left: -4px; bottom: 15px; } .gl-rosone { width: 100px; height: 100px; } .gl-piedistallo { width: 72px; height: 27px; left: 6px; } .gl-testa { gap: 8px; padding-inline: 0 26px; } .gl-titoli h2 { font-size: 16.5px; } .g-libro dl { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .gilda :is(.g-libro, .gb-foglio, .gb-nastro) { animation: none !important; } }

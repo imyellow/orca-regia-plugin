@@ -68,6 +68,28 @@
         "ui": "html"
       }
     ],
+    "customEditors": [
+      {
+        "id": "guild",
+        "title": "Regia Guild",
+        "extensions": [
+          ".gilda"
+        ],
+        "icon": "panel/gilda/icona.png",
+        "entry": "panel/gilda/scheda.html",
+        "priority": "default",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "guild",
+        "title": "Regia Guild",
+        "extension": ".gilda",
+        "template": "panel/gilda/nuova.gilda",
+        "icon": "panel/gilda/icona.png"
+      }
+    ],
     "commands": [
       {
         "id": "show",

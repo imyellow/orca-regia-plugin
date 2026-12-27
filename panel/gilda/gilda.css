@@ -1,0 +1,130 @@
+/* La Gilda: la vista «gioco» dell'Office. Tutto sta sotto .gilda e non tocca il resto del pannello. */
+.gilda { --carta: #f3e4c1; --carta2: #e3cd9e; --inch: #3b2715; --inch2: #7a5b38; --oro: #e2b45c; --notte: #0b090d; --ambra: #ffb52e; --rosso: #f0604d; --verde: #7fd48a; --blu: #8fc4ff;
+  --titoli: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif; --testi: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--notte); color: #f1e6d0; font: 12.5px/1.5 var(--testi); }
+.g-teatro { position: relative; isolation: isolate; z-index: 0; width: 100%; overflow: hidden; background: #030204; --s: 1; }
+.g-teatro > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.g-sopra { position: absolute; inset: 0; }
+.g-teatro > * { opacity: 0; transition: opacity 0.45s; }
+.g-teatro.g-pronto > * { opacity: 1; }
+.g-att { position: absolute; left: 0; top: 0; width: calc(100px * var(--s)); height: calc(66px * var(--s)); margin: calc(-66px * var(--s)) 0 0 calc(-50px * var(--s)); pointer-events: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: center; will-change: transform; transition: opacity 0.3s; }
+/* La parte che si preme: tutto il gatto, dalle orecchie alla targhetta. */
+.g-att::before { content: ""; position: absolute; left: 14%; right: 14%; bottom: 0; height: calc(66px * var(--s)); pointer-events: auto; }
+.g-att:focus-visible { outline: none; }
+.g-att:focus-visible .g-nome { outline: 2px solid #fff; outline-offset: 1px; }
+.g-nome { position: absolute; left: 50%; top: calc(100% + var(--giu, 4px)); transform: translateX(-50%); pointer-events: auto; max-width: var(--lw, 100%); width: max-content; display: flex; flex-direction: column; align-items: center; padding: 0 7px 1px; font-size: calc(10.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); line-height: 1.55; color: #fff6e2; background: linear-gradient(90deg, #0b080c00, #0b080ce6 12%, #0b080ce6 88%, #0b080c00); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.g-nome b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.g-nome > span { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.g-nome small { display: flex; max-width: 100%; justify-content: center; gap: 5px; font-size: 0.9em; line-height: 1.35; color: #d8c293; }
+.g-nome small s { text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-aspetta .g-nome small { color: #5b3705; } .g-errore .g-nome small { color: #ffd2c6; } .g-att.g-att:hover .g-nome, .g-att.g-att.scelto .g-nome { max-width: var(--lm, calc(210px * var(--s))); --fn: 1; }
+.g-att.g-att:hover .g-nome small, .g-att.g-att.scelto .g-nome small { color: var(--inch2); }
+.g-nome i { font-style: normal; color: #d8c293; font-variant-numeric: tabular-nums; flex: none; }
+.g-att.g-att:hover .g-nome, .g-att.g-att.scelto .g-nome { background: var(--carta); color: var(--inch); text-shadow: none; }
+.g-att.g-att:hover .g-nome i, .g-att.g-att.scelto .g-nome i { color: var(--inch2); }
+/* Il mestiere e lo stato: oggetti dipinti, senza riquadro, che galleggiano accanto alla testa. */
+.g-bolla, .g-segno { position: absolute; left: calc(50% + 13px * var(--s)); bottom: calc(45px * var(--s)); width: calc(25px * var(--s)); height: calc(25px * var(--s)); filter: drop-shadow(0 1px 1px #000c) drop-shadow(0 0 5px #0008); animation: g-su 2.2s ease-in-out infinite alternate; }
+.g-bolla { background: url("./arte/icone.webp") 0 0 / 400% 400% no-repeat; }
+.g-segno { width: calc(29px * var(--s)); height: calc(29px * var(--s)); background: url("./arte/segni.webp") 0 0 / 300% 300% no-repeat; }
+.g-bolla[data-n="0"] { background-position: 0% 0%; }
+.g-bolla[data-n="1"] { background-position: 33.33% 0%; }
+.g-bolla[data-n="2"] { background-position: 66.67% 0%; }
+.g-bolla[data-n="3"] { background-position: 100% 0%; }
+.g-bolla[data-n="4"] { background-position: 0% 33.33%; }
+.g-bolla[data-n="5"] { background-position: 33.33% 33.33%; }
+.g-bolla[data-n="6"] { background-position: 66.67% 33.33%; }
+.g-bolla[data-n="7"] { background-position: 100% 33.33%; }
+.g-bolla[data-n="8"] { background-position: 0% 66.67%; }
+.g-bolla[data-n="9"] { background-position: 33.33% 66.67%; }
+.g-bolla[data-n="10"] { background-position: 66.67% 66.67%; }
+.g-bolla[data-n="11"] { background-position: 100% 66.67%; }
+.g-bolla[data-n="12"] { background-position: 0% 100%; }
+.g-bolla[data-n="13"] { background-position: 33.33% 100%; }
+.g-bolla[data-n="14"] { background-position: 66.67% 100%; }
+.g-bolla[data-n="15"] { background-position: 100% 100%; }
+.g-segno[data-n="0"] { background-position: 0% 0%; }
+.g-segno[data-n="1"] { background-position: 50% 0%; }
+.g-segno[data-n="2"] { background-position: 100% 0%; }
+.g-segno[data-n="3"] { background-position: 0% 50%; }
+.g-segno[data-n="4"] { background-position: 50% 50%; }
+.g-segno[data-n="5"] { background-position: 100% 50%; }
+.g-segno[data-n="6"] { background-position: 0% 100%; }
+.g-segno[data-n="7"] { background-position: 50% 100%; }
+.g-segno[data-n="8"] { background-position: 100% 100%; }
+@keyframes g-su { to { translate: 0 -2.5px; } }
+.g-tavola .g-bolla, .g-tavola .g-segno { bottom: calc(54px * var(--s)); left: calc(50% + 17px * var(--s)); }
+.g-piccolo .g-segno { bottom: calc(30px * var(--s)); left: calc(50% + 6px * var(--s)); width: calc(18px * var(--s)); height: calc(18px * var(--s)); }
+.g-segno.g-salta { width: calc(34px * var(--s)); height: calc(34px * var(--s)); animation: g-salta 0.7s cubic-bezier(0.3, 0, 0.4, 1) infinite alternate; filter: drop-shadow(0 1px 1px #000c) drop-shadow(0 0 7px #ffb020); }
+@keyframes g-salta { to { translate: 0 calc(-6px * var(--s)); } }
+/* La domanda di chi ti aspetta: pergamena con le punte ai lati e la linguetta scura, come i dialoghi di un gioco di ruolo. */
+.g-dice { pointer-events: auto; position: absolute; left: 50%; bottom: calc(80px * var(--s)); transform: translateX(calc(-50% + var(--dx, 0px))); width: max-content; max-width: var(--dw, 168px); padding: 9px 15px 5px; text-align: left; font-size: calc(11.5px * (0.6 + 0.4 * var(--s))); line-height: 1.4; color: var(--inch); background: linear-gradient(#fbf0d3, var(--carta) 60%, var(--carta2)); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%); }
+.g-dice > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; overflow-wrap: anywhere; }
+.g-dice u { display: inline-block; margin: -9px 0 2px -4px; padding: 0 9px; font: 700 calc(11px * (0.6 + 0.4 * var(--s)))/1.6 var(--titoli); text-decoration: none; color: #ffe2a0; background: #3a2413; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 6px 100%); }
+.g-aspetta .g-nome { background: var(--ambra); color: #321d02; text-shadow: none; padding: 0 9px; clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); }
+.g-aspetta .g-nome i { color: #6b4207; }
+.g-errore .g-nome { background: #7d2219; }
+.g-nome img { width: 1.35em; height: 1.35em; object-fit: cover; flex: none; background: #1d1a22; outline: 1px solid #e2b45c99; }
+.g-nome em { font-style: normal; }
+.g-tavola .g-nome { font-size: calc(11.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); }
+.g-tavola .g-dice { bottom: calc(90px * var(--s)); }
+.g-folla .g-dice > span { -webkit-line-clamp: 1; }
+/* I gattini: una riga sola, piccola; passandoci sopra si allarga. */
+.g-piccolo { width: calc(60px * var(--s)); height: calc(46px * var(--s)); margin: calc(-46px * var(--s)) 0 0 calc(-30px * var(--s)); }
+.g-piccolo::before { left: 6%; right: 6%; height: calc(46px * var(--s)); }
+.g-piccolo .g-nome { font-size: calc(9.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); line-height: 1.45; padding: 0 4px; }
+.g-piccolo .g-nome b { font-weight: 500; }
+.g-piccolo .g-nome > span { gap: 3px; }
+.g-zampe { display: inline-flex; align-items: center; gap: 1px; color: #ffc9d4 !important; }
+.g-zampe::before { content: ""; width: 1.25em; height: 1.25em; background: url("./arte/emo.webp") 0 100% / 400% 400% no-repeat; }
+.g-att.g-att:hover .g-zampe, .g-att.g-att.scelto .g-zampe { color: #a03a52 !important; }
+.g-scivola .g-att { transition: opacity 0.3s, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
+.g-scivola .g-cartello { transition: left 0.7s cubic-bezier(0.22, 1, 0.36, 1), top 0.7s cubic-bezier(0.22, 1, 0.36, 1), width 0.7s; }
+/* Chi è in giro lascia la targhetta al suo posto, un po' spenta, e si porta via l'insegna. */
+.g-nome, .g-bolla, .g-segno { transition: opacity 0.25s; }
+.g-via .g-bolla, .g-via .g-segno { opacity: 0; }
+.g-via .g-nome { opacity: 0.72; }
+.g-att.spento { opacity: 0.35; }
+.g-att.esce { opacity: 0; }
+.g-att.esce *, .g-att.esce::before { pointer-events: none; }
+.g-cartello { position: absolute; display: flex; align-items: center; justify-content: center; pointer-events: none; height: calc(17px * var(--s)); }
+.g-cartello span { max-width: 100%; display: inline-flex; gap: 7px; align-items: baseline; padding: 0 14px; font: 600 calc(12px * (0.6 + 0.4 * var(--s)) * var(--fn, 1))/1.5 var(--titoli); letter-spacing: 0.03em; color: #ffe9bd; background: linear-gradient(90deg, #1a100900, #1a1009e0 18%, #1a1009e0 82%, #1a100900); border-bottom: 1px solid; border-image: linear-gradient(90deg, #e2b45c00, var(--oro) 25%, var(--oro) 75%, #e2b45c00) 1; text-shadow: 0 1px 2px #000; }
+.g-cartello b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-cartello i { font-style: normal; font-family: var(--testi); font-size: 0.86em; color: var(--oro); flex: none; }
+@media (prefers-reduced-motion: reduce) { .gilda *, .gilda *::before { animation: none !important; } }
+.gilda.g-ferma * { animation: none !important; }
+.g-corona { display: inline-block; width: 1.25em; height: 1em; margin-right: -2px; background: url("./arte/segni.webp") 0% 50% / 300% 300% no-repeat; text-decoration: none; translate: 0 0.12em; }
+.g-att.scelto { z-index: 99998 !important; } .g-att:hover { z-index: 99999 !important; }
+
+/* La testa: quanti fanno cosa (e il filtro), e la scena. Strisce scure che sfumano, filo d'oro. */
+.g-testa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 5px 12px; background: linear-gradient(#17110f, #0d0a0d); border-top: 1px solid #5d4522; border-bottom: 1px solid #5d4522; }
+.g-testa button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.g-testa button:focus-visible { outline: 2px solid var(--oro); outline-offset: 1px; }
+.g-conti { display: flex; flex-wrap: wrap; gap: 2px; }
+.g-testa .g-conta { display: inline-flex; align-items: baseline; gap: 5px; padding: 1px 9px 2px; color: #d9c8a4; border-bottom: 2px solid transparent; }
+.g-conta b { font: 700 16px/1.2 var(--testi); font-variant-numeric: tabular-nums lining-nums; color: var(--k); }
+.g-c-lavoro { --k: #ffd98c; } .g-c-aspetta { --k: var(--ambra); } .g-c-errore { --k: #ff8a78; } .g-c-finito { --k: #9be3a4; } .g-c-riposo { --k: #b9c4dd; }
+.g-conta.zero b { color: #82745c; } .g-conta.zero { color: #a08f72; }
+.g-conta:hover { color: #fff3d8; }
+.g-conta[aria-pressed="true"] { color: #fff3d8; background: linear-gradient(90deg, #e2b45c00, #e2b45c33 20%, #e2b45c33 80%, #e2b45c00); border-bottom-color: var(--k); }
+.g-testa .g-c-aspetta:not(.zero) { color: #2e1b02; background: var(--ambra); clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); padding: 1px 13px 2px; }
+.g-c-aspetta:not(.zero) b { color: #2e1b02; }
+.g-scene { display: flex; gap: 5px; margin-left: auto; }
+.g-testa .g-scene button { display: inline-flex; align-items: center; gap: 5px; color: #cbb892; }
+.g-scene i { width: 38px; height: 21px; background-size: cover; background-position: 50% 8%; outline: 1px solid #5d4522; filter: brightness(0.75); }
+.g-vista-taverna { background-image: url("./arte/taverna-h.webp"); } .g-vista-piazza { background-image: url("./arte/piazza-h.webp"); } .g-vista-biblio { background-image: url("./arte/biblio-h.webp"); }
+.g-scene button:hover i { filter: brightness(1.1); }
+.g-scene button[aria-pressed="true"] i { outline: 2px solid var(--oro); filter: brightness(1.15); }
+.g-scene span { display: none; font-family: var(--titoli); }
+.gilda { container-type: inline-size; }
+@container (min-width: 760px) { .g-scene span { display: inline; } .g-scene { gap: 14px; } .g-scene button[aria-pressed="true"] span { color: #ffe9bd; } }
+.g-palco { position: relative; }
+.g-vuoto { position: relative; z-index: 2; padding: 90px 24px; text-align: center; font: 600 16px/1.7 var(--titoli); color: #ffe9bd; }
+.g-vuoto p { margin: 0; } .g-vuoto .piu { font: 13px/1.6 var(--testi); color: #cbb892; }
+.g-nota { position: fixed; left: 50%; bottom: 44px; z-index: 60; transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 7px 20px; color: var(--inch); background: var(--carta); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%); }
+/* Nel pannello: con la Gilda accesa la vista e il tabellone di sempre lasciano il posto, ma restano lì. */
+html.con-gilda #vista, html.con-gilda #tabellone, html.con-gilda #prova { display: none; }
+#gilda { flex: 1; } #gilda[hidden] { display: none; }
+.g-scambio { margin-right: 6px; }
+@media (max-width: 430px) { html .barra h1 { display: none; } html .barra .g-scambio { margin-left: auto; } }
+@container (max-width: 560px) { .g-testa { padding: 4px 8px; gap: 2px 6px; } .g-testa .g-conta { padding: 1px 5px 2px; gap: 4px; font-size: 11.5px; } .g-testa .g-c-aspetta:not(.zero) { padding: 1px 10px 2px; } .g-scene { gap: 4px; } .g-scene i { width: 27px; height: 19px; } }
+@media (max-width: 330px) { html .barra > i { display: none; } }

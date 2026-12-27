@@ -1,0 +1,518 @@
+// Dal Quadro alla scena. Nessun riferimento al DOM, all'orologio o alle altre viste.
+export const MESTIERI = Object.freeze([
+  'codice', 'ricerca', 'server', 'dati', 'revisione', 'prova', 'rilascio',
+  'disegno', 'testi', 'soldi', 'piano', 'posta', 'riparo', 'generico'
+])
+
+const stringa = (s) => typeof s === 'string' ? s : ''
+const lista = (v) => Array.isArray(v) ? v : []
+const record = (v) => v && typeof v === 'object' && !Array.isArray(v)
+const confronta = (a, b) => a < b ? -1 : a > b ? 1 : 0
+
+// Un voto per campo, anche se una parola si ripete. In caso di parità vince
+// il primo mestiere in MESTIERI. I termini latini richiedono parole intere.
+const parole = {
+  codice: /\b(?:code(?![ -]review)|coding|programming|implement(?:ing|ation)?|refactor(?:ing)?|develop(?:ment|ing)?|javascript|typescript|python|frontend|backend|api)\b|编程|編程|写代码|寫程式|撰寫程式|编码|編碼|开发|開發|实现|實作|實現|重构|重構|実装|開発|プログラミング|コーディング|リファクタ/i,
+  ricerca: /\b(?:research|investigat(?:e|ion|ing)|explore|survey|lookup|search|compare)\b|研究|调研|調研|调查|調查|查找|搜索|搜尋|检索|檢索|探索|調査|検索|リサーチ/i,
+  server: /\b(?:servers?|monitor(?:ing)?|uptime|infrastructure|infra|devops|nginx|kubernetes|vps|alerts?)\b|服务器|伺服器|监控|監控|运维|維運|サーバ|監視|インフラ/i,
+  dati: /\b(?:data|datasets?|analytics|analy[sz](?:e|ing)|analysis|statistics|sql|database|csv|metrics)\b|数据|數據|資料|分析|统计|統計|报表|報表|データ|集計/i,
+  revisione: /\b(?:reviews?|reviewing|audit(?:ing)?|inspect(?:ion)?|pull request|pr)\b|审查|審查|审核|審核|審閱|审计|審計|评审|評審|复核|複核|レビュー|審査/i,
+  prova: /\b(?:tests?|testing|pytest|jest|playwright|qa|e2e|regression|verify|validation)\b|测试|測試|单测|單測|驗證|验证|回归|回歸|テスト|試験|検証/i,
+  rilascio: /\b(?:deploy(?:ing|ment)?|releases?|publishing|publish|package|packaging|build|rollout|ci\/cd|ship)\b|部署|发布|發佈|發布|打包|上线|上線|發版|发版|デプロイ|リリース|公開|ビルド/i,
+  disegno: /\b(?:ui|ux|design(?:ing)?|images?|icons?|figma|graphics?|illustration|layout|css|logo|draw)\b|设计|設計|图片|圖片|图标|圖示|绘图|繪圖|界面|介面|美術|画像|デザイン|イラスト/i,
+  testi: /\b(?:docs?|documentation|readme|translat(?:e|ing|ion)|writing|copywriting|guides?|manuals?|articles?)\b|文档|文件撰寫|寫文件|寫作|写作|文案|翻译|翻譯|说明书|說明書|翻訳|文書|ドキュメント|執筆/i,
+  soldi: /\b(?:trad(?:e|es|ing)|payments?|transactions?|finance|financial|billing|invoices?|orders?|wallet|stocks?|market|crypto|money)\b|交易|金流|支付|付款|收款|金融|钱包|錢包|股票|取引|決済|支払/i,
+  piano: /\b(?:plans?|planning|roadmap|breakdown|break down|milestones?|strategy|schedule)\b|规划|規劃|计划|計劃|拆解|分解|排程|路线图|路線圖|計画|企画|タスク分割/i,
+  posta: /\b(?:e-?mails?|mail|messag(?:e|es|ing)|chat|support|reply|customer service|communication|slack)\b|邮件|郵件|訊息|消息|沟通|溝通|客服|回复|回覆|通知|メール|連絡|返信|メッセージ|サポート/i,
+  riparo: /\b(?:fix(?:es|ing)?|bugs?|bugfix(?:es)?|debug(?:ging)?|hotfix|repair|troubleshoot(?:ing)?|crash)\b|修复|修復|修补|修補|修正|排错|除錯|调试|故障|バグ|不具合|デバッグ/i
+}
+
+export function mestiereDi(a) {
+  const titolo = stringa(a?.nome) || stringa(a?.titolo)
+  let migliore = 'generico', massimo = 0
+  for (const nome of MESTIERI) {
+    const re = parole[nome]
+    if (!re) continue
+    const punti = (re.test(titolo) ? 4 : 0) + (re.test(stringa(a?.scheda)) ? 2 : 0) + (re.test(stringa(a?.dettaglio)) ? 1 : 0)
+    if (punti > massimo) {
+      massimo = punti
+      migliore = nome
+    }
+  }
+  return migliore
+}
+
+const segmenti = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+function tronca(s, max) {
+  if (!Number.isFinite(max) || s.length <= max) return s
+  const limite = Math.floor(max)
+  if (limite < 1) return ''
+  // Si legge solo fino al primo grafema in più. Anche i puntini occupano un posto.
+  let n = 0, fine = 0
+  for (const parte of segmenti ? segmenti.segment(s) : s) {
+    if (++n > limite) return s.slice(0, fine).trimEnd() + '…'
+    if (n < limite) fine += segmenti ? parte.segment.length : parte.length
+  }
+  return s
+}
+
+export function pulito(testo, max) {
+  const s = stringa(testo)
+    .replace(/^[ \t]*(?:#{1,6}|[-*+•]|\d+[.)]|>)[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
+    .replace(/!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, '$1')
+    .replace(/\*\*|__|`+|~~/g, '')
+    .replace(/\s+/g, ' ').trim()
+  return tronca(s, max)
+}
+
+function breveDi(nome, server) {
+  const coda = server && ' (' + server + ')'
+  const base = (coda && nome.endsWith(coda) && nome.length > coda.length ? nome.slice(0, -coda.length) : nome).trim()
+  const s = base.replace(/^(?:\s|\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200d\ufe0f]|[0-9#*]\ufe0f?\u20e3)+/u, '') || base
+  if (/^https?:\/\/\S+$/i.test(s)) {
+    try {
+      const url = new URL(s)
+      const fine = url.pathname.split('/').filter(Boolean).pop()
+      // Orca accorcia i titoli lunghi: qui i puntini finirebbero attaccati a un nome che è già intero.
+      return tronca((fine ? decodeURIComponent(fine) : url.hostname).replace(/(.)(?:…|\.{3})$/, '$1'), 32)
+    } catch { /* Un URL incompleto rimane un titolo. */ }
+  }
+  return tronca(s, 32)
+}
+
+export function chiaveAttore(a, stanza) {
+  const nome = stringa(a?.nome)
+  return a?.bot ? `bot:${stringa(stanza)}/${nome}` : stringa(a?.terminale) || `${stringa(stanza)}/${nome}/${stringa(a?.cartella)}`
+}
+
+function bersaglio(a, b) {
+  const terminale = stringa(a.terminale) || null
+  if (b && (b.sessione || !terminale)) {
+    const percorso = stringa(b.sessione?.percorso) || stringa(b.casaPercorso) || null
+    const server = stringa(b.server?.via), bot = stringa(b.id), chat = stringa(b.chatHome?.id)
+    if (percorso || (bot && (server || chat))) {
+      return { percorso, terminale: null, ...(server && { server }), ...(bot && (server || chat) && { bot }), ...(bot && chat && { chat }) }
+    }
+  }
+  const percorso = stringa(a.cartella) || null, server = stringa(a.server)
+  return percorso || terminale ? { percorso, terminale, ...(server && { server }) } : null
+}
+
+function insieme(a, b, sub) {
+  if (a.statoVecchio || a.esce || a.stato === 'errore') return false
+  const lavora = b && !b.inPausa && (
+    b.sessione?.stato === 'al lavoro' ||
+    lista(b.worker).some((w) => lista(w?.agenti).some((g) => g?.stato === 'al lavoro')) ||
+    lista(b.item).some((i) => lista(i?.consegne).some((c) => c?.stato === 'working'))
+  )
+  return Boolean((lavora && lista(b.item).some((i) => i?.stato === 'needs_you')) ||
+    (a.stato === 'aspetta te' && (lavora || sub)))
+}
+
+function hash(s) {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+const stati = new Map([['al lavoro', 'lavoro'], ['aspetta te', 'aspetta'], ['errore', 'errore'], ['finito', 'finito']])
+const ordine = ['aspetta', 'errore', 'lavoro', 'finito', 'riposo']
+const sveglio = (a) => ordine.indexOf(a.stato) < 3
+
+const numero = (v) => Number.isFinite(v) ? v : null
+const valido = (x, n) => Number.isInteger(x) && x >= 0 && x < n
+export const PERSONAGGI = 18
+const PICCOLO = 15, ASSISTENTE = 16
+const comuni = Array.from({ length: PERSONAGGI }, (_, i) => i).filter(p => p !== PICCOLO && p !== ASSISTENTE)
+const voltoValido = (f) => record(f) && valido(f.p, PERSONAGGI) && valido(f.v, 6) && numero(f.visto) !== null && f.visto >= 0
+
+function preferito(chiavi, volti, q) {
+  const manuale = chiavi.find(k => voltoValido(volti?.[k]) && volti[k].mio === true && volti[k].p === ASSISTENTE)
+  if (manuale) return manuale
+  const bot = chiavi.filter(k => k.startsWith('bot:') && !(voltoValido(volti?.[k]) && volti[k].mio === true))
+  const nome = stringa(q?.coda?.bot).toLowerCase()
+  return (nome && bot.find(k => k.toLowerCase().endsWith('/' + nome))) ||
+    bot.find(k => k.slice(k.indexOf('/') + 1).includes('助理')) ||
+    bot.find(k => voltoValido(volti?.[k]) && volti[k].p === ASSISTENTE)
+}
+
+// Only the people present compete for colours. Absent people keep their
+// assignments for a week, without influencing the next allocation.
+export function assegna(volti, chiavi, opzioni = {}) {
+  const ora = numero(opzioni?.ora) ?? 0
+  const presenti = new Set(lista(chiavi).filter(stringa).sort())
+  const tutti = new Map(Object.entries(record(volti) ? volti : {}).filter(([k, f]) =>
+    k && voltoValido(f) && (f.mio === true || ora - f.visto < 7 * 86400000)))
+  const speciale = preferito([...presenti], Object.fromEntries(tutti), opzioni?.q ?? opzioni)
+  const usi = comuni.map(() => 0), colori = usi.map(() => Array(6).fill(0))
+  const meno = (v, seme) => {
+    const min = Math.min(...v)
+    let i = seme % v.length
+    while (v[i] !== min) i = (i + 1) % v.length
+    return i
+  }
+  for (const k of presenti) {
+    const f = tutti.get(k)
+    if (k === speciale && f?.mio !== true) {
+      tutti.set(k, { p: ASSISTENTE, v: f?.p === ASSISTENTE ? f.v : 0, visto: ora })
+      continue
+    }
+    if (!f) continue
+    const i = comuni.indexOf(f.p)
+    if (i < 0 && !(f.p === ASSISTENTE && f.mio === true)) {
+      tutti.delete(k)
+      continue
+    }
+    tutti.set(k, { ...f, visto: ora })
+    if (i >= 0) {
+      usi[i]++
+      colori[i][f.v]++
+    }
+  }
+  for (const k of presenti) {
+    if (tutti.has(k)) continue
+    const i = meno(usi, hash(k)), v = meno(colori[i], 0)
+    tutti.set(k, { p: comuni[i], v, visto: ora, ...(volti?.[k]?.mio === true && { mio: true }) })
+    usi[i]++
+    colori[i][v]++
+  }
+  // Migrate old cached entries too, without consuming a present actor's colour.
+  for (const [k, f] of tutti) if (f.p === PICCOLO) tutti.set(k, { ...f, p: comuni[hash(k) % comuni.length] })
+  return Object.fromEntries([...tutti].sort(([a, x], [b, y]) =>
+    Number(presenti.has(b)) - Number(presenti.has(a)) || y.visto - x.visto || confronta(a, b)).slice(0, 400))
+}
+
+function indiceExtra(extra) {
+  const m = new Map()
+  for (const e of lista(extra?.agenti).filter(record)) {
+    for (const k of new Set([e.sessione, ...lista(e.chiavi)].filter(stringa))) {
+      // Never route a reply by an ambiguous name/folder.
+      m.set(k, m.has(k) && m.get(k) !== e ? null : e)
+    }
+  }
+  return (a, b) => {
+    if (a.server || b?.server) return null
+    const chiavi = [a.sessione, a.terminale, a.chat, b?.chatHome?.id, b?.sessione?.terminale].filter(stringa)
+    if (!chiavi.length && stringa(a.nome) && stringa(a.cartella)) return m.get(a.nome + '/' + a.cartella) || null
+    for (const k of chiavi) {
+      if (m.has(k)) return m.get(k)
+      const id = k.replace(/^orca_session_id:/, '')
+      if (m.has(id)) return m.get(id)
+    }
+    return null
+  }
+}
+
+function attore(a, b, chiave, ora, e, volto, quando) {
+  const botId = stringa(b?.id) || null, impronta = stringa(b?.fotoSua?.impronta), emoji = stringa(b?.emoji)
+  const nome = stringa(a.nome), server = stringa(a.server) || stringa(b?.server?.nome)
+  const sub = a.vecchio == null && !a.statoVecchio && Number.isInteger(a.subAttivi) && a.subAttivi > 0 ? a.subAttivi : 0
+  const turno = record(e?.turno) ? e.turno : null
+  const fine = numero(turno?.fine), inizio = numero(turno?.da)
+  const termine = turno?.esito === 'corso' ? numero(ora) : fine
+  const durata = termine !== null && inizio !== null && termine >= inizio ? termine - inizio : null
+  const seme = hash(chiave), voltoOk = voltoValido(volto)
+  const anche = insieme(a, b, sub)
+  let stato = anche ? 'aspetta' : stati.get(a.stato) || 'riposo'
+  if (e?.nonLetto && turno?.esito === 'riuscito' && ['riposo', 'finito'].includes(stato)) stato = 'finito'
+  if (e?.nonLetto && turno?.esito === 'fallito') stato = 'errore'
+  if (lista(e?.domande).some(d => ['domanda', 'permesso', 'piano'].includes(d?.tipo)) ||
+    lista(b?.item).some(i => i?.stato === 'needs_you')) stato = 'aspetta'
+  const domanda = pulito(a.domanda, 600), testo = pulito(a.dettaglio, 600)
+  // L'inizio dell'attesa deve essere lo stesso anche se le due viste disegnano il quadro in momenti diversi.
+  const riferimento = stato === 'aspetta' ? numero(quando) ?? ora : ora
+  const da = turno?.esito === 'corso' && inizio !== null ? inizio : Number.isFinite(a.da) ? a.da : Number.isFinite(riferimento) && Number.isFinite(a.daSecondi) ? riferimento - a.daSecondi * 1000 : null
+  return {
+    chiave, nome, breve: breveDi(nome, server), bot: Boolean(a.bot), botId, stato, anche,
+    capo: stringa(e?.capo) || null, aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
+    sotto: 0, attivita: 'lavora', domandaBreve: tronca(domanda, 60),
+    mestiere: mestiereDi(a), fa: tronca((stato === 'aspetta' && domanda) || testo, 90), testo, domanda, da,
+    agente: stringa(a.agente), modello: stringa(a.modello) || stringa(e?.modello), sforzo: stringa(a.sforzo) || stringa(e?.sforzo),
+    contesto: numero(a.contesto) ?? numero(e?.contesto), richiesta: stringa(e?.richiesta),
+    strumento: e?.strumento ?? null, turno, fine, durata, todo: e?.todo ?? null, pr: e?.pr ?? null,
+    sessione: stringa(e?.sessione) || null, risponde: Boolean(e?.sessione && e.risponde === true),
+    contestoPct: Number.isFinite(a.contestoPct) ? a.contestoPct : null, sub, ruolo: stringa(a.ruolo),
+    scheda: stringa(a.scheda), inSfondo: Boolean(a.inSfondo), server, apri: bersaglio(a, b),
+    foto: botId && impronta ? { tipo: 'sua', bot: botId, impronta } : emoji ? { tipo: 'emoji', testo: emoji } : null,
+    personaggio: voltoOk && volto.p !== PICCOLO ? volto.p : comuni[seme % comuni.length], variante: voltoOk ? volto.v : (seme >>> 8) % 6, seme
+  }
+}
+
+// Un team da solo non cambia la stanza. La chiave dell'attore è già quella
+// della stanza originale e non cambia nemmeno quando si rinomina il team.
+function perTeam(p, team) {
+  if (team.length < 2) return [p]
+  const gruppi = new Map(), altri = [], assegnati = new Set()
+  for (const a of p.attori) {
+    const t = a.botId && team.find((t) => lista(t.bot).includes(a.botId))
+    if (!t) altri.push(a)
+    else {
+      if (!gruppi.has(t)) gruppi.set(t, [])
+      gruppi.get(t).push(a)
+      assegnati.add(a.nome.toLowerCase())
+    }
+  }
+  if (gruppi.size < 2) return [p]
+  const stanze = Array.from(gruppi, ([t, attori]) => ({ nome: p.nome + ' · ' + stringa(t.nome), attori }))
+  const schede = p.schede.filter((s) => !assegnati.has(stringa(s).toLowerCase()))
+  if (altri.length || schede.length) stanze.push({ nome: p.nome, schede, attori: altri })
+  return stanze
+}
+
+export function scena(q, opzioni = {}) {
+  const ora = opzioni?.ora ?? q?.quando ?? opzioni?.extra?.quando
+  const trova = indiceExtra(opzioni?.extra)
+  const bot = new Map(lista(q?.bot).filter((b) => stringa(b?.nome)).map((b) => [b.nome.toLowerCase(), b]))
+  const team = lista(q?.team).filter(record)
+  const scelti = new Map(), vuote = [], stanze = []
+  const conti = { tutti: 0, lavoro: 0, aspetta: 0, errore: 0, finito: 0, riposo: 0 }
+  const progetti = lista(q?.progetti).filter(record).map((p) => {
+    const nome = stringa(p.nome)
+    const attori = lista(p.agenti).filter(record).map((a) => {
+      const chiave = chiaveAttore(a, nome)
+      const b = a.bot && bot.get(stringa(a.nome).toLowerCase())
+      const nuovo = attore(a, b, chiave, ora, trova(a, b), opzioni?.volti?.[chiave], q.quando)
+      const prima = scelti.get(chiave)
+      if (!prima || ordine.indexOf(nuovo.stato) < ordine.indexOf(prima.stato)) scelti.set(chiave, nuovo)
+      return nuovo
+    })
+    return { nome, schede: lista(p.schede), attori }
+  })
+  for (const p of progetti) {
+    p.attori = p.attori.filter((a) => scelti.get(a.chiave) === a)
+    for (const stanza of perTeam(p, team)) {
+      if (stanza.attori.length) stanze.push(stanza)
+      else vuote.push({ nome: stanza.nome, schede: stanza.schede.length })
+    }
+  }
+  const copie = new Map()
+  const progettiVisibili = stanze.map(({ nome, attori }) => {
+    const n = copie.get(nome) || 0
+    copie.set(nome, n + 1)
+    attori.sort((a, b) => confronta(a.chiave, b.chiave))
+    return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot) }
+  })
+  const richieste = daFare(q, progettiVisibili, opzioni?.extra)
+  for (const r of richieste.slice().reverse()) {
+    const a = scelti.get(r.chiave)
+    if (a) a.domandaBreve = r.breve
+  }
+  const speciale = preferito([...scelti.keys()].sort(), opzioni?.volti, q)
+  for (const a of scelti.values()) {
+    if (a.chiave === speciale) a.personaggio = ASSISTENTE
+    else if (a.personaggio === ASSISTENTE && opzioni?.volti?.[a.chiave]?.mio !== true) a.personaggio = comuni[a.seme % comuni.length]
+  }
+  const gruppi = squadre(progettiVisibili, scelti, bot, !lista(opzioni?.extra?.agenti).length)
+  conti.tutti = scelti.size
+  for (const a of scelti.values()) conti[a.stato]++
+  const attivo = a => sveglio(a) || a.attivita === 'veglia' || a.aiutanti.some(x => x.stato === 'lavoro')
+  const posto = g => (g.capo && attivo(g.capo)) || g.attori.some(attivo) ? (g.capo ? 0 : 1) : 2
+  gruppi.sort((a, b) => posto(a) - posto(b) || confronta(a.nome, b.nome) || confronta(a.id, b.id))
+  return { gruppi, vuote, conti, richieste }
+}
+
+/**
+ * Chi si vede in scena: chi lavora, aspetta, ha un errore o ha appena finito, tutti; i bot, sempre; di chi riposa solo i
+ * `max` più recenti. Un capo resta finché ha qualcuno intorno. `nascosti`: quanti riposano senza comparire.
+ */
+export function recenti(s, max = 3) {
+  const tutti = lista(s?.gruppi).flatMap(g => [g.capo, ...lista(g.attori)]).filter(Boolean)
+  const fermo = a => a.stato === 'riposo' && !a.bot && a.attivita !== 'veglia' && !lista(a.aiutanti).some(x => x?.stato === 'lavoro')
+  const quando = a => numero(a.fine) ?? numero(a.da) ?? 0
+  const via = new Set(tutti.filter(fermo).sort((a, b) => quando(b) - quando(a) || confronta(a.chiave, b.chiave)).slice(max))
+  const gruppi = []
+  for (const g of lista(s?.gruppi)) {
+    const attori = g.attori.filter(a => !via.has(a))
+    const capo = g.capo && via.has(g.capo) && !attori.length ? null : g.capo
+    if (capo) via.delete(capo)
+    if (capo || attori.length) gruppi.push({ ...g, capo, attori })
+  }
+  return { ...s, gruppi, nascosti: via.size, conti: { ...s?.conti, riposo: Math.max(0, (s?.conti?.riposo || 0) - via.size) } }
+}
+
+function indice(scena) {
+  const attori = new Map()
+  for (const stanza of lista(scena?.gruppi)) {
+    if (stringa(stanza?.capo?.chiave)) attori.set(stanza.capo.chiave, stanza.capo)
+    for (const a of lista(stanza?.attori)) if (stringa(a?.chiave)) attori.set(a.chiave, a)
+  }
+  return attori
+}
+
+export function differenze(prima, dopo) {
+  const da = indice(prima), a = indice(dopo)
+  const entrati = [], usciti = [], cambiati = []
+  for (const [chiave, nuovo] of a) {
+    const precedente = da.get(chiave)
+    if (!precedente) entrati.push(chiave)
+    else if (precedente.stato !== nuovo.stato) cambiati.push({ chiave, da: precedente.stato, a: nuovo.stato })
+  }
+  for (const [chiave, vecchio] of da) if (!a.has(chiave)) usciti.push(vecchio)
+  return { entrati, usciti, cambiati }
+}
+
+function quesiti(domande) {
+  return lista(domande).map(q => {
+    const opzioni = lista(q?.opzioni).map(o => ({ etichetta: stringa(o?.etichetta), dettaglio: stringa(o?.dettaglio) }))
+    return { testo: stringa(q?.testo || q?.chiede), multi: Boolean(q?.multi),
+      consigliata: valido(q?.consigliata, opzioni.length) ? q.consigliata : null, opzioni }
+  })
+}
+
+export function chiaveBozza(r) {
+  return r.tipo === 'attesa' || r.tipo === 'messaggio' ? JSON.stringify([r.id, r.sessione]) : r.id
+}
+
+export function testoRisposta(r, qi, oi) {
+  const domande = lista(r?.quesiti)
+  const q = domande[qi], scelta = stringa(q?.opzioni?.[oi]?.etichetta)
+  if (!scelta) return null
+  const prefisso = numero(r?.item?.numero) === null ? '' : 'Item ' + r.item.numero + ': '
+  return (prefisso + (domande.length > 1 ? stringa(q.testo) + ' → ' : '') + scelta).replace(/\s+/g, ' ').trim()
+}
+
+// Specific requests take precedence over the matching summary or plain
+// waiting state. Two different questions for one person remain distinct.
+function daFare(q, gruppi, extra) {
+  const attori = gruppi.flatMap(g => g.attori)
+  const dove = new Map(gruppi.flatMap(g => g.attori.map(a => [a, g.nome])))
+  const viste = new Map(), coperti = new Set(), eventi = new Set(), sessioni = new Set()
+  const aggiungi = (a, x) => {
+    if (viste.has(x.id)) return
+    const sessione = x.sessione || a?.sessione || null
+    const modo = x.item?.uid && x.item.evento && x.quesiti.some(d => d.opzioni.length) ? 'scelta'
+      : x.tipo === 'attesa' && a?.risponde ? 'messaggio' : 'apri'
+    const titolo = stringa(x.titolo) || a?.domanda || a?.fa || a?.nome || ''
+    const breve = pulito(x.quesiti?.[0]?.testo, 60) || pulito(titolo, 60)
+    viste.set(x.id, {
+      id: x.id, tipo: x.tipo, chiave: a?.chiave ?? null, chi: x.chi || a?.nome || '', dove: x.dove || dove.get(a) || '',
+      titolo, breve, contesto: stringa(x.contesto),
+      quesiti: x.quesiti || [], da: numero(x.da) ?? a?.da ?? null, modo, apri: x.apri || a?.apri || null,
+      item: x.item || null, sessione
+    })
+    if (a) {
+      coperti.add(a)
+      if (x.tipo !== 'errore') a.stato = 'aspetta'
+    }
+  }
+  for (const b of lista(q?.bot).filter(record)) {
+    const a = attori.find(a => a.bot && (b.id ? a.botId === b.id : a.nome === b.nome))
+    for (const i of lista(b.item)) {
+      if (i?.stato !== 'needs_you') continue
+      const d = i.domanda, evento = stringa(d?.evento)
+      const intero = stringa(b.id) + ':' + stringa(i.uid)
+      const voce = lista(q?.coda?.voci).find(v => v && v.bot === b.nome && (v.uid === intero || v.uid === i.uid))
+      const uid = voce?.uid || (q?.coda?.diTutti ? intero : stringa(i.uid))
+      const qs = quesiti(d?.domande)
+      const apri = bersaglio({}, i.chat ? { ...b, chatHome: { id: i.chat } } : b)
+      eventi.add(JSON.stringify([b.nome, evento, evento ? '' : i.titolo]))
+      aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto,
+        titolo: d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
+        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) } })
+    }
+  }
+  for (const e of lista(extra?.agenti).filter(record)) {
+    const a = attori.find(a => a.sessione && a.sessione === e.sessione)
+    for (const d of lista(e.domande).filter(record)) {
+      if (!['domanda', 'permesso', 'piano'].includes(d.tipo)) continue
+      const sessione = stringa(e.sessione) || null
+      if (sessione) sessioni.add(sessione)
+      aggiungi(a, { id: d.tipo + ':' + sessione + ':' + (stringa(d.id) || hash(stringa(d.testo))),
+        tipo: d.tipo, titolo: d.titolo || d.testo, contesto: d.testo, quesiti: quesiti(d.quesiti), da: d.da, sessione,
+        apri: a?.apri || (sessione ? { percorso: null, terminale: 'orca_session_id:' + sessione } : null) })
+    }
+  }
+  for (const x of lista(q?.attese).filter(record)) {
+    const item = x.origine === 'item'
+    const evento = stringa(x.domanda?.evento)
+    if (item && (viste.has(stringa(x.chiave).replace(/^"[^"]*"/, '')) ||
+      eventi.has(JSON.stringify([x.chi, evento, evento ? '' : x.titolo])))) continue
+    if (!item && sessioni.has(stringa(x.apri?.terminale).replace(/^orca_session_id:/, ''))) continue
+    const a = attori.find(a => a.chiave === x.apri?.terminale || a.chiave === x.chiave) ||
+      attori.find(a => a.nome === x.chi && (a.bot || dove.get(a) === x.dove))
+    if (!item && coperti.has(a)) continue
+    aggiungi(a, { id: stringa(x.chiave) || 'attesa:' + (a?.chiave || stringa(x.chi) + '/' + stringa(x.dove)),
+      tipo: item ? 'item' : 'attesa', chi: x.chi, dove: x.dove, titolo: x.titolo, contesto: x.domanda?.contesto,
+      quesiti: quesiti(x.domanda?.domande), da: x.da, apri: x.apri })
+  }
+  for (const a of attori) {
+    if (coperti.has(a) || !['aspetta', 'errore'].includes(a.stato)) continue
+    const tipo = a.stato === 'errore' ? 'errore' : 'attesa'
+    const da = tipo === 'attesa' && a.da !== null && a.fine !== null ? Math.max(a.da, a.fine) : a.fine ?? a.da
+    aggiungi(a, { id: tipo + ':' + a.chiave, tipo, titolo: a.domanda || a.fa, contesto: a.testo, da })
+  }
+  const priorita = ['permesso', 'piano', 'domanda', 'item', 'attesa', 'errore']
+  return [...viste.values()].sort((a, b) => priorita.indexOf(a.tipo) - priorita.indexOf(b.tipo) ||
+    (a.da ?? Infinity) - (b.da ?? Infinity) || confronta(a.id, b.id))
+}
+
+// Resolve relationships on the deduplicated snapshot. The original projects
+// are still needed for votes and for actors outside the dispatch tree.
+function squadre(progetti, scelti, bot, ripiego) {
+  const sessioni = new Map(), padri = new Map(), origine = new Map()
+  for (const p of progetti) for (const a of p.attori) {
+    origine.set(a, p.nome)
+    if (a.sessione) sessioni.set(a.sessione, sessioni.has(a.sessione) ? null : a)
+    if (!ripiego || !a.bot) continue
+    for (const f of lista(bot.get(a.nome.toLowerCase())?.figli)) {
+      const k = stringa(f?.chiave)
+      if (k.startsWith('t:')) padri.set(k.slice(2), a)
+    }
+  }
+  for (const a of scelti.values()) {
+    const padre = ripiego ? padri.get(a.chiave) : sessioni.get(a.capo)
+    a.capo = padre?.chiave ?? null
+  }
+
+  // Each actor has at most one parent. Break every edge inside a cycle,
+  // preserving any legitimate branches that point into it. No recursion.
+  const radici = new Map()
+  for (const a of scelti.values()) {
+    if (radici.has(a)) continue
+    const percorso = [], visitati = new Map()
+    let x = a
+    while (x && !radici.has(x) && !visitati.has(x)) {
+      visitati.set(x, percorso.length)
+      percorso.push(x)
+      x = scelti.get(x.capo)
+    }
+    if (visitati.has(x)) for (const nodo of percorso.slice(visitati.get(x))) nodo.capo = null
+    for (const nodo of percorso.reverse()) {
+      const padre = scelti.get(nodo.capo)
+      radici.set(nodo, padre ? radici.get(padre) : nodo)
+      if (padre) padre.sotto++
+    }
+  }
+
+  const membri = new Map(), attivi = new Set()
+  for (const [a, radice] of radici) {
+    if (a === radice) continue
+    if (!membri.has(radice)) membri.set(radice, [])
+    membri.get(radice).push(a)
+    if (a.stato === 'lavoro' || a.anche) attivi.add(a.capo)
+  }
+  const gruppi = []
+  for (const p of progetti) {
+    const altri = []
+    for (const a of p.attori) {
+      const inCorso = a.sub || attivi.has(a.chiave) || a.aiutanti.some(x => x.stato === 'lavoro')
+      if (inCorso && (a.fine !== null || ['riuscito', 'fallito', 'interrotto'].includes(a.turno?.esito))) a.attivita = 'veglia'
+      if (a.capo) continue
+      if (!a.sotto && !a.aiutanti.some(x => x.tipo === 'agente')) {
+        altri.push(a)
+        continue
+      }
+      const attori = membri.get(a) || []
+      attori.sort((x, y) => confronta(x.chiave, y.chiave))
+      const voti = new Map()
+      for (const x of attori) {
+        const nome = origine.get(x)
+        voti.set(nome, (voti.get(nome) || 0) + 1)
+      }
+      const nome = [...voti].sort(([x, n], [y, m]) => m - n || confronta(x, y))[0]?.[0] ?? p.nome
+      gruppi.push({ id: 'capo:' + a.chiave, nome, capo: a, attori, botte: a.bot || attori.some(x => x.bot) })
+    }
+    if (altri.length) gruppi.push({ ...p, attori: altri, botte: altri.some(x => x.bot) })
+  }
+  return gruppi
+}
