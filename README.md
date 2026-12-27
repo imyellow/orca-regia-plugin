@@ -2,39 +2,64 @@
 
 A control room for your [Orca](https://github.com/stablyai/orca) bots, in a panel of the right sidebar. It answers four questions without opening a chat: what is waiting on you, what is in the queue, who is working on what, and how work flows between bots, workers and pull requests.
 
-It mostly shows. It sends something only when you ask it to, in three cases. If you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once; with nobody picked (the default) a click sends nothing. In the Hierarchy view, "Apply to bots" sends each bot its rule after you confirm. In the Guild, a message you type to a chat agent and send goes to that chat. It never writes to a terminal, never answers an item by itself, and never presses a permission for you. Any other click takes Orca to a chat, a terminal or a workspace; a click on a chat link opens that chat with `orca bot chats open` (see "What a click opens").
+## What this fork adds
 
-This repository is a fork of [cryptosecco/orca-regia-plugin](https://github.com/cryptosecco/orca-regia-plugin). What it adds is **the Guild**: a second look for the Office, where your agents are cats in a tavern (see "The Guild").
+This repository is a fork of [cryptosecco/orca-regia-plugin](https://github.com/cryptosecco/orca-regia-plugin). It keeps all of Regia and adds **the Guild**, a second look for the Office:
+
+- **Your agents are cats in a pixel-art hall.** Each has a desk or a chair, its name, its model and for how long; whoever started others sits in the middle of them.
+- **Sub-agents are kittens,** in a circle in front of the cat that called them.
+- **A cat goes over to another only for a real message or result.** Otherwise it only comes in when an agent appears, and leaves when it is gone.
+- **You answer from there:** press an option of an item, reply to a chat agent that waits for you, or send one a message.
+- **Three rooms and 17 cats:** a tavern, a square and a library; every agent can be given another cat, in six colours.
+- **A tab of its own** from Orca's `+` menu, and the classic Office always one click away (**Classic / Guild**).
 
 ![The Guild: a pixel-art tavern where each agent is a cat at a desk with its name, model and time, kittens in a circle for its sub-agents, and a bar on top saying that one agent needs you](assets/guild-dark.webp)
 
-![The Overview: you at the top, the bot that holds the queue, the other bots, the agents they started and the pull requests](assets/overview-dark.webp)
-
 The pictures on this page are mock-ups: the panel itself, on invented bots and projects.
 
-## What you get
+## Install
 
-| View | What it shows |
-|---|---|
-| **Overview** | A diagram of who hands work to whom: you, the bots, the agents each bot started, the pull requests. Dashes flow toward whoever receives the work; amber means something waits on you. A bot that has something waiting on you and is working meanwhile says both ("working · 1 waiting on you"): its card stays amber, with a blue edge. Below it, one card per bot: what it is doing now, its open items, the agents it started, its next automation, the last thing it said. |
-| **Queue** | "Decide now": up to five items that wait on your answer, each question with its options as buttons (the recommended one marked). Then every open item in lanes, by priority and deadline. See "Choices" below for what a button does. |
-| **Flows** | The same diagram, and the recent messages between bots, coordinators and workers: subject and first line. |
-| **Office** | Two looks, picked with **Classic / Guild** in the top bar. **Guild** (the default) is described in "The Guild". **Classic** is a map seen from above: one room per project, one avatar per bot and agent. A bot is one avatar however many chats it has, showing its most active one; the workers it started are agents of their own. Who is working sits at a desk, who waits on you has a question mark, who does both types with a question mark, the others rest on the couch. A click on an avatar opens its card, with the button for its chat or terminal. The list of before is one click away ("list"). |
-| **Hierarchy** | The teams your bots form, proposed from what the panel already reads and correctable by hand, and a builder for who reports to whom: levels you can drag, a level for each bot, and who may write to whom. “Apply to bots” sends each bot its rule, after a preview and your confirmation. Below, what is outside the rules right now. See "Teams and hierarchy". |
-| **Context** | Only with a state file that carries it (see "The optional state file"): bots and agents together, fullest context window first, with marks at 60% and 80%. Those the file has no number for are listed at the bottom with a dash. |
+You need Orca 1.4.259 or newer. The Guild has been run only on Orca 1.4.323 on macOS. If a command answers `plugin_system_disabled`, press "Turn on plugins" in Orca's Settings → Plugins first.
 
-Above every view but the Guild, which has its own counters, a scoreboard counts the agents working now, then by provider (only providers with someone at work), and those waiting on you or failing. Hovering or pressing a number lists exactly those agents, and from there one click goes to the agent or to the Office already filtered. Providers are shown by the mark of the CLI the agent runs where the vendor's rules allow it (the `>_` of Codex, the mark of Grok CLI), and by a plain shape with the provider's name written next to it otherwise (Claude, Gemini). The name of the CLI is in the tooltip, and on top of an agent's card in the Office when its CLI has no mark of its own ("Claude Code", "Gemini CLI", "OpenCode"); when it is not known, or a provider's agents run more than one, the provider's name stays. See "CLI marks" below.
+**From GitHub**, to use it:
 
-The header stays silent while everything arrives: a line appears only when a source stops answering. Long explanations sit behind "how to read this". A status bar item shows how many decisions wait ("Regia · 3 to decide · 1 today"), and a desktop notification tells you when something new is waiting; it is never repeated for the same thing.
+```sh
+orca plugin install imyellow/orca-regia-plugin
+```
 
-If you run third-party code in an audit sandbox that writes status files (see "The audit sandbox" below), the panel shows it: "2 in sandbox" and "3 blocked" in the scoreboard, a lock on whoever is running something, a fenced **Sandbox** room in the classic Office that they walk into while the run goes, a red flash at every blocked attempt, and on a click the run itself, live, then its log. Without such a sandbox none of this appears. The Guild shows nothing about the sandbox.
+The first run stops with `approval_required`, before anything is written. It lists what the plugin would be granted: to run its own code with your user account's access to this computer (`trusted-worker`); to read your workspaces, their terminals and the status of your agents; to open, rename and hide workspaces, focus terminals, open files and run Orca's built-in commands; to show desktop notifications; and to keep its own data and settings. [What it is allowed to do](#what-it-is-allowed-to-do) says how little of it Regia uses, and for what. Read the list, then run the command it prints: the same one, with `--approve <fingerprint>`.
 
-The panel updates by itself every few seconds, follows Orca's light or dark theme, and stops its animations when your system asks to reduce motion. Its colours come in four templates, picked in the **[ prefs ]** box of the top bar (see "Colors" below).
+**From a folder**, to change the code:
 
-| | |
-|---|---|
-| ![The Queue: three decisions to take now, then every open item in lanes by project](assets/queue-dark.webp) | ![The Office in the light theme: a map with one room per project and an avatar per agent](assets/office-light.webp) |
-| ![The Overview in the light theme](assets/overview-light.webp) | ![The Queue in the light theme](assets/queue-light.webp) |
+```sh
+git clone https://github.com/imyellow/orca-regia-plugin.git
+orca plugin dev load ./orca-regia-plugin
+```
+
+It asks for the same approval. Orca runs the plugin from that very folder, so do not move or delete it while it is loaded. When you save a file Orca reloads the plugin by itself; it asks again only if the plugin wants new access.
+
+**Afterwards.** `orca plugin list` shows the plugin, its `<plugin-key>` and its status, `running` when all is well (`pending` means that it still waits for your approval). A loaded folder has the key `local.regia`.
+
+| To | From GitHub | From a folder |
+|---|---|---|
+| update | `orca plugin update <plugin-key>` | `git pull` in the folder |
+| turn off | `orca plugin disable <plugin-key>` | `orca plugin dev unload local.regia`; the folder stays where it is |
+| turn on again | `orca plugin enable <plugin-key>`, which asks for approval again | `orca plugin dev load <folder>` |
+| remove | `orca plugin uninstall <plugin-key>`, which also deletes what it had saved | unload it as above, then delete the folder |
+
+**If you have the original Regia,** the two run side by side: two panels, and every notification twice. Turn the original off with `orca plugin disable cryptosecco.regia`.
+
+## How to use
+
+1. **Open Regia** in Orca's right sidebar, or with `orca plugin open <plugin-key>`.
+2. **Go to the Office tab** and pick **Classic** or **Guild** in the top bar. The Guild is the default.
+3. **Pick the language** with **EN / 中文**, next to it.
+4. **For a big hall,** choose **Regia Guild** in the `+` menu of Orca's tab bar. Orca makes a `.gilda` file in the active workspace, and the file's name is the title of the tab: rename it as you like, but keep the `.gilda` at the end.
+5. **Click a cat** for its details. From there you can open its chat, send it a message if it is a chat agent, or give it another cat (**Change cat**).
+6. **Answer what waits on you** on the board above the hall. For the options of an item, first set **Send choices to** in the Queue tab to "the bot that asked" or to one bot, or accept **Turn on and send** when the Guild offers it; until then no option is sent. A chat agent that waits for your reply needs no setting: write and press **Send reply**. Questions inside a session, permissions and plans are answered in their chat: the button takes you there.
+7. **Change room** with **Tavern**, **Square** and **Library**, above the hall.
+
+What everything in the hall means is in [The Guild](#the-guild).
 
 ## The Guild
 
@@ -64,25 +89,43 @@ It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a sm
 
 **Answering.** What waits on you is on the board above the hall, and in the cat's details: items, questions, permission requests, plans to approve, chats waiting for your reply and errors. The options of an item are buttons and follow the same **Send choices to** menu as the Queue (see "Choices"). With nobody picked, the Guild says that sending is off and offers **Turn on and send**, which sets that menu to "the bot that asked", or **Copy and open chat**. A chat agent that waits for your reply can be answered in a text box. Questions asked inside a session, permission requests and plans are shown, and answered only in their own chat: the button opens it.
 
+**What sends something.** Only these: an option pressed while **Send choices to** has a bot (or the button that sends several together), **Turn on and send**, **Send reply** and **Send message** (or ⌘/Ctrl Enter in their box), and **Try again** or **Not there, send again** after a send that did not go through or that Orca did not confirm. Everything else in the Guild only shows, or takes you to a chat. See "What it sends, and only when you ask".
+
 **Details.** A click on a cat opens its page: its state, task and latest request, the tool in use, its to-do list, model, effort and context tokens, its pull request, its sub-agents, the agents it started, open items and automations, a box to send it a message (chat agents only) and **Open chat**. Each line is there only when something says it.
 
 ![The details of a bot that needs an answer: its question with two options as buttons, its latest request and what it runs on](assets/guild-answer-dark.webp)
 
 The Guild has its own colours: the **[ prefs ]** box does not change it. It is in English and Simplified Chinese, and it stands still when your system asks to reduce motion or the **Animations** setting is off. Its cats and rooms are pictures made with an AI image model for this fork.
 
-## Install
+## When it sends something
 
-The Guild is in this fork only. Clone this repository and load the folder:
+It mostly shows. It sends something only when you ask it to, in three cases. If you pick a bot, or "the bot that asked", in the Queue's **Send choices to** menu, a click on an option of a question sends your choice to that bot (with "the bot that asked", the one whose item it is), once; with nobody picked (the default) a click sends nothing. In the Hierarchy view, "Apply to bots" sends each bot its rule after you confirm. In the Guild, a message you type to a chat agent and send goes to that chat. It never writes to a terminal, never answers an item by itself, and never presses a permission for you. Any other click takes Orca to a chat, a terminal or a workspace; a click on a chat link opens that chat with `orca bot chats open` (see "What a click opens").
 
-```sh
-orca plugin dev load <folder> --json
-```
+![The Overview: you at the top, the bot that holds the queue, the other bots, the agents they started and the pull requests](assets/overview-dark.webp)
 
-The published plugin, without the Guild, installs with `orca plugin install cryptosecco/orca-regia-plugin --json`. With both enabled you have two of them, and each notifies you: disable one (`orca plugin disable <plugin-key>`).
+## What you get
 
-Orca answers with what the plugin would be granted and a command to approve it. Read that list (it is the one below), then run the command it prints.
+| View | What it shows |
+|---|---|
+| **Overview** | A diagram of who hands work to whom: you, the bots, the agents each bot started, the pull requests. Dashes flow toward whoever receives the work; amber means something waits on you. A bot that has something waiting on you and is working meanwhile says both ("working · 1 waiting on you"): its card stays amber, with a blue edge. Below it, one card per bot: what it is doing now, its open items, the agents it started, its next automation, the last thing it said. |
+| **Queue** | "Decide now": up to five items that wait on your answer, each question with its options as buttons (the recommended one marked). Then every open item in lanes, by priority and deadline. See "Choices" below for what a button does. |
+| **Flows** | The same diagram, and the recent messages between bots, coordinators and workers: subject and first line. |
+| **Office** | Two looks, picked with **Classic / Guild** in the top bar. **Guild** (the default) is described in "The Guild". **Classic** is a map seen from above: one room per project, one avatar per bot and agent. A bot is one avatar however many chats it has, showing its most active one; the workers it started are agents of their own. Who is working sits at a desk, who waits on you has a question mark, who does both types with a question mark, the others rest on the couch. A click on an avatar opens its card, with the button for its chat or terminal. The list of before is one click away ("list"). |
+| **Hierarchy** | The teams your bots form, proposed from what the panel already reads and correctable by hand, and a builder for who reports to whom: levels you can drag, a level for each bot, and who may write to whom. “Apply to bots” sends each bot its rule, after a preview and your confirmation. Below, what is outside the rules right now. See "Teams and hierarchy". |
+| **Context** | Only with a state file that carries it (see "The optional state file"): bots and agents together, fullest context window first, with marks at 60% and 80%. Those the file has no number for are listed at the bottom with a dash. |
 
-Needs Orca 1.4.259 or newer. The panel is in English and Simplified Chinese (**EN / 中文** in the top bar). The Guild has been run only on Orca 1.4.323 on macOS.
+Above every view but the Guild, which has its own counters, a scoreboard counts the agents working now, then by provider (only providers with someone at work), and those waiting on you or failing. Hovering or pressing a number lists exactly those agents, and from there one click goes to the agent or to the Office already filtered. Providers are shown by the mark of the CLI the agent runs where the vendor's rules allow it (the `>_` of Codex, the mark of Grok CLI), and by a plain shape with the provider's name written next to it otherwise (Claude, Gemini). The name of the CLI is in the tooltip, and on top of an agent's card in the Office when its CLI has no mark of its own ("Claude Code", "Gemini CLI", "OpenCode"); when it is not known, or a provider's agents run more than one, the provider's name stays. See "CLI marks" below.
+
+The header stays silent while everything arrives: a line appears only when a source stops answering. Long explanations sit behind "how to read this". A status bar item shows how many decisions wait ("Regia · 3 to decide · 1 today"), and a desktop notification tells you when something new is waiting; it is never repeated for the same thing.
+
+If you run third-party code in an audit sandbox that writes status files (see "The audit sandbox" below), the panel shows it: "2 in sandbox" and "3 blocked" in the scoreboard, a lock on whoever is running something, a fenced **Sandbox** room in the classic Office that they walk into while the run goes, a red flash at every blocked attempt, and on a click the run itself, live, then its log. Without such a sandbox none of this appears. The Guild shows nothing about the sandbox.
+
+The panel updates by itself every few seconds, follows Orca's light or dark theme, and stops its animations when your system asks to reduce motion. Its colours come in four templates, picked in the **[ prefs ]** box of the top bar (see "Colors" below).
+
+| | |
+|---|---|
+| ![The Queue: three decisions to take now, then every open item in lanes by project](assets/queue-dark.webp) | ![The Office in the light theme: a map with one room per project and an avatar per agent](assets/office-light.webp) |
+| ![The Overview in the light theme](assets/overview-light.webp) | ![The Queue in the light theme](assets/queue-light.webp) |
 
 ## With a paired Orca server
 
