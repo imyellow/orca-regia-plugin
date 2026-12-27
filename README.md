@@ -10,7 +10,7 @@ This repository is a fork of [cryptosecco/orca-regia-plugin](https://github.com/
 - **Sub-agents are kittens,** in a circle in front of the cat that called them.
 - **A cat goes over to another only for a real message or result.** Otherwise it only comes in when an agent appears, and leaves when it is gone.
 - **You answer from there:** press an option of an item, reply to a chat agent that waits for you, or send one a message.
-- **Three rooms and 17 cats:** a tavern, a square and a library; every agent can be given another cat, in six colours.
+- **Three rooms and 18 cats:** a tavern, a square and a library; every agent can be given another cat, in six colours.
 - **A tab of its own** from Orca's `+` menu, and the classic Office always one click away (**Classic / Guild**).
 
 ![The Guild: a pixel-art tavern where each agent is a cat with its name, model and time. A black and white cat in a green coat leads from the round table in the middle, with a question for you over its head; the cats it started sit at desks on both sides, its sub-agents are kittens in a circle in front of it, and a bar on top says that one agent needs you](assets/guild-dark.webp)

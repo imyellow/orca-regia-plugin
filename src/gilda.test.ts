@@ -3,14 +3,14 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { avviaGilda } from './gilda'
 import { FORSE } from './fonti'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PERSONAGGI, SCEGLIBILI, assegna, continuita, testoRisposta, MESTIERI, chiaveAttore, differenze, mestiereDi, pulito, scena } from '../panel/gilda/dati.js'
 import { Bacheca, Risposta } from '../panel/gilda/bacheca.js'
 import { Gilda } from '../panel/gilda/gilda.js'
 import { Libro } from '../panel/gilda/libro.js'
-import { Teatro } from '../panel/gilda/teatro.js'
+import { GATTI, Teatro, tingi } from '../panel/gilda/teatro.js'
 import { disponi, libero, NOMI_SCENE, altaTarga, CORPO } from '../panel/gilda/palco.js'
 import { titolo } from '../panel/gilda/righe.js'
 import { Attore } from '../panel/gilda/attori.js'
@@ -955,7 +955,7 @@ test('a sub-agent creates a team even without workers, a command alone only keep
 })
 
 test('only one preferred cat, no reserved kitten, and manual assignments survive refresh', () => {
-  assert.equal(PERSONAGGI, 18)
+  assert.equal(PERSONAGGI, 19)
   const host = 'bot:P/Vela', assistant = 'bot:P/小助理'
   const keys = [host, assistant, ...gruppo(160, 'fermo').map(a => a.terminale)]
   const ora = 900000000
@@ -974,6 +974,57 @@ test('only one preferred cat, no reserved kitten, and manual assignments survive
   assert.equal(presenti(scena(q, { volti: terza })).find(a => a.chiave === host).personaggio, 2)
   assert.equal(presenti(scena(q)).find(a => a.chiave === host).personaggio, 16)
   assert.ok(presenti(scena(quadro(gruppo(100, 'fermo')))).every(a => ![15, 16].includes(a.personaggio)))
+})
+
+test('the nineteenth cat is only ever picked by hand: the pick stays, and nobody else changes cat because of it', () => {
+  const ora = 900000000, keys = gruppo(160, 'fermo').map(a => a.terminale)
+  // Nobody gets it by itself, with memory or without.
+  const prima = assegna({}, keys, { ora })
+  assert.ok(Object.values(prima).every((x: any) => ![15, 16, 18].includes(x.p)))
+  assert.deepEqual([...new Set(Object.values(prima).map((x: any) => x.p))].sort((a: any, b: any) => a - b), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17])
+  assert.ok(presenti(scena(quadro(gruppo(100, 'fermo')))).every(a => a.personaggio !== 18))
+  // Picked by hand, for a terminal or for a bot, it survives every refresh and a long absence.
+  const host = 'bot:P/Vela', mano = { p: 18, v: 2, visto: 1, mio: true }
+  const dopo = assegna({ ...prima, t03: mano, [host]: mano }, [...keys, host], { ora: ora + 1 })
+  assert.deepEqual([dopo.t03, dopo[host]], [{ ...mano, visto: ora + 1 }, { ...mano, visto: ora + 1 }])
+  for (const k of keys) if (k !== 't03') assert.deepEqual([dopo[k].p, dopo[k].v], [prima[k].p, prima[k].v], k)
+  assert.deepEqual(assegna(dopo, [], { ora: ora + 30 * 86400000 }).t03, dopo.t03)
+  const a = scena(quadro([{ terminale: 't03' }]), { volti: dopo }).gruppi[0].attori[0]
+  assert.deepEqual([a.personaggio, a.variante], [18, 2])
+  // The bot that has the assistant's cat by right can still be given this one.
+  const q = { coda: { bot: 'Vela' }, progetti: [progetto('P', [avatar])] }
+  assert.equal(assegna(dopo, [host], { ora, q })[host].p, 18)
+  assert.equal(presenti(scena(q, { volti: dopo })).find(x => x.chiave === host).personaggio, 18)
+  // An entry nobody picked, from a file touched by something else, is not kept.
+  const strana = { t03: { p: 18, v: 2, visto: ora } }
+  assert.ok(![15, 16, 18].includes(assegna(strana, ['t03'], { ora }).t03.p))
+  assert.notEqual(scena(quadro([{ terminale: 't03' }]), { volti: strana }).gruppi[0].attori[0].personaggio, 18)
+})
+
+test('faces chosen when there were eighteen cats are read as they were, one by one', () => {
+  const ora = 900000000
+  const vecchi = Object.fromEntries(Array.from({ length: 18 }, (_, p) => p).filter(p => p !== 15).map(p => ['k' + p, { p, v: p % 6, visto: ora - 1, mio: true }]))
+  const r = assegna(vecchi, Object.keys(vecchi), { ora })
+  for (const [k, f] of Object.entries(vecchi)) assert.deepEqual(r[k], { ...f, visto: ora })
+  // Without a saved face the cat comes from the name: these are the ones of the release with eighteen cats.
+  const nomi = ['t00', 't01', 't02', 't03', 't04', 't05', 't06', 't07']
+  assert.deepEqual(nomi.map(terminale => scena(quadro([{ terminale }])).gruppi[0].attori[0].personaggio), [11, 8, 1, 14, 7, 4, 13, 10])
+})
+
+test('the hall and the assignment count the same cats, and every cat has its sheet at the same size', async () => {
+  assert.equal(GATTI, PERSONAGGI)
+  // WebP: 'RIFF' … 'WEBP' 'VP8X', then flags (0x10 = alpha) and the canvas size less one, 24 bits each.
+  const foglio = async (nome: string) => {
+    const b = await readFile(new URL(`../panel/gilda/arte/${nome}.webp`, import.meta.url))
+    assert.equal(b.toString('latin1', 8, 16), 'WEBPVP8X', nome)
+    return [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1, Boolean(b[20] & 0x10)]
+  }
+  for (let p = 0; p < PERSONAGGI; p++) {
+    const n = String(p).padStart(2, '0')
+    assert.deepEqual(await foglio('gatto-' + n), [928, 928, true], n)
+    // The apprentice has no second sheet: it uses the nearest poses of the first.
+    if (p !== 15) assert.deepEqual(await foglio('mosse-' + n), [928, 928, true], n)
+  }
 })
 
 test('request snippets choose the first question and the most urgent card even for leaders', () => {
@@ -1902,6 +1953,40 @@ test('every cat on offer can be worn: the kittens\' one is not in the wardrobe',
   assert.equal(offerti.length, PERSONAGGI - 1)
   assert.deepEqual(libro.gatti.children.map((b: any) => b.title), offerti.map((_, i) => 'Cat ' + (i + 1)))
   for (const p of offerti) assert.equal(assegna({ x: { p, v: 1, mio: true, visto: 1 } }, ['x'], { ora: 2 }).x.p, p)
+})
+
+const tinto = (rgb: number[], v: number, p?: number) => { const d = new Uint8ClampedArray([...rgb, 255]); tingi(d, v, p); return [...d.slice(0, 3)] }
+
+test('the other cats keep their six colours: the hue of the clothes turns by sixty degrees, leather and fur stay', () => {
+  // A navy coat, a crimson cape, a green cloak; then leather, gold, orange fur, grey fur.
+  const attesi = [[[40, 60, 120], [100, 40, 120], [120, 40, 60], [120, 100, 40], [60, 120, 40], [40, 120, 100]],
+    [[150, 30, 50], [150, 130, 30], [50, 150, 30], [30, 150, 130], [30, 50, 150], [130, 30, 150]],
+    [[40, 110, 60], [40, 90, 110], [60, 40, 110], [110, 40, 90], [110, 60, 40], [90, 110, 40]]]
+  for (const sei of attesi) for (const p of [0, 1, 17, undefined]) assert.deepEqual(sei.map((_, v) => tinto(sei[0], v, p)), sei)
+  for (const fermo of [[120, 72, 40], [220, 170, 60], [230, 130, 40], [150, 150, 158]]) for (let v = 0; v < 6; v++) assert.deepEqual(tinto(fermo, v, 1), fermo)
+})
+
+test('the hand-picked cat changes its cloth only: blue comes first, the other five are far from it and from each other', () => {
+  const blu = [0x2e, 0x5c, 0xff], sei = Array.from({ length: 6 }, (_, v) => tinto(blu, v, 18))
+  assert.deepEqual(sei[0], blu)
+  for (let i = 0; i < 6; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(...sei[i].map((x, n) => x - sei[j][n])) > 90, `${i} ${sei[i]} / ${j} ${sei[j]}`)
+  // Silver fur, black stripes, leather, steel, wraps, amber eyes, the pink of nose and scar: the same in all six.
+  for (const fermo of [[160, 160, 164], [34, 34, 38], [120, 72, 40], [140, 142, 148], [236, 222, 196], [250, 200, 20], [214, 150, 134]]) {
+    for (let v = 0; v < 6; v++) assert.deepEqual(tinto(fermo, v, 18), fermo, `${fermo} ${v}`)
+  }
+  // A shade stays darker than the light it belongs to, whatever the colour.
+  const luce = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11
+  for (let v = 0; v < 6; v++) assert.ok(luce(tinto([18, 36, 100], v, 18)) < luce(tinto(blu, v, 18)))
+  const d = new Uint8ClampedArray([...blu, 0]); tingi(d, 3, 18); assert.deepEqual([...d], [...blu, 0])
+})
+
+test('the hand-picked cat starts from its first colours; the others keep the colours in use', () => {
+  const scelte: number[][] = []
+  const libro: any = Object.assign(Object.create(Libro.prototype), {
+    a: { personaggio: 3, variante: 4 }, t: testo('en'), chiave: 'x', vesti() {}, azioni: { cambiaGatto: (_: string, p: number, v: number) => scelte.push([p, v]) }
+  })
+  libro.cambia(7, null); libro.cambia(18, null); libro.cambia(null, 5); libro.cambia(18, null); libro.cambia(2, null)
+  assert.deepEqual(scelte, [[7, 4], [18, 0], [18, 5], [18, 5], [2, 5]])
 })
 
 test('every word of the Guild is there in both languages', () => {

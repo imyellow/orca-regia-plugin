@@ -9,7 +9,7 @@ const ARTE = new URL('./arte/', import.meta.url).href
 const CELLA = 232, PIEDI = 222, LATO = CELLA * 4
 const FOGLI = { banchi: { col: 4, rig: 3, w: 256, h: 176 }, arredi: { col: 4, rig: 3, w: 192, h: 208 }, tavole: { col: 2, rig: 2, w: 320, h: 256 } }
 const LUCE = { fuoco: [1, 0.56, 0.22], luna: [0.42, 0.62, 1], lampada: [1, 0.72, 0.36] }
-export const GATTI = 18
+export const GATTI = 19
 const CUCCIOLI = 6
 /** Per ogni posa del secondo foglio, quella del primo che le somiglia di più. */
 const RIPIEGO = [0, 1, 2, 3, 4, 5, 4, 4, 6, 5, 6, 11, 15, 12, 4, 11]
@@ -20,32 +20,46 @@ export function immagine(nome) {
   if (!immagini.has(nome)) immagini.set(nome, (async () => { const i = new Image(); i.src = ARTE + nome + '.webp'; await i.decode(); return i })().catch((e) => { immagini.delete(nome); throw e }))
   return immagini.get(nome)
 }
-/** I colori alternativi: girano solo le tinte dei vestiti; pelo, cuoio e oro (dal rosso-arancio al giallo) restano. */
-function ritinto(img, v) {
-  const c = document.createElement('canvas')
-  c.width = img.width; c.height = img.height
-  const x = c.getContext('2d', { willReadFrequently: true })
-  x.drawImage(img, 0, 0)
-  if (!v) return c
-  const d = x.getImageData(0, 0, c.width, c.height), p = d.data, giro = v / 6
+/**
+ * Un gatto con colori suoi: per ogni variante la tinta della stoffa e quanto tenerne di saturazione e di luce. La prima è
+ * quella dipinta. Girando di sessanta gradi un blu così vivo verrebbero viola, verde e menta fosforescenti.
+ */
+const STOFFE = { 18: [null, [0.985, 0.95, 0.84], [0.4, 0.82, 0.62], [0.125, 0.9, 0.97], [0.775, 0.72, 0.84], [0, 0, 0.95]] }
+/**
+ * I colori alternativi: girano solo le tinte dei vestiti; pelo, cuoio e oro (dal rosso-arancio al giallo) restano.
+ * `p` sono i punti RGBA, cambiati sul posto. Il `gatto` che ha colori suoi cambia solo la stoffa blu.
+ */
+export function tingi(p, v, gatto) {
+  if (!v) return
+  const giro = v / 6, sua = STOFFE[gatto]?.[v]
   for (let i = 0; i < p.length; i += 4) {
     if (p[i + 3] < 8) continue
     const r = p[i], g = p[i + 1], b = p[i + 2], M = Math.max(r, g, b), m = Math.min(r, g, b), s = M ? (M - m) / M : 0
     if (s < 0.22) continue
     let h = M === r ? ((g - b) / (M - m) + 6) % 6 : M === g ? (b - r) / (M - m) + 2 : (r - g) / (M - m) + 4
     h /= 6
-    if (h > 0.025 && h < 0.17) continue
-    h = (h + giro) % 1
-    const k = (n) => { const q = (n + h * 6) % 6; return M - (M - m) * Math.max(0, Math.min(q, 4 - q, 1)) }
+    if (sua ? h < 0.5 || h > 0.8 : h > 0.025 && h < 0.17) continue
+    h = sua ? sua[0] : (h + giro) % 1
+    const alto = sua ? M * sua[2] : M, basso = sua ? alto * (1 - s * sua[1]) : m
+    const k = (n) => { const q = (n + h * 6) % 6; return alto - (alto - basso) * Math.max(0, Math.min(q, 4 - q, 1)) }
     p[i] = k(5); p[i + 1] = k(3); p[i + 2] = k(1)
   }
+}
+function ritinto(img, v, gatto) {
+  const c = document.createElement('canvas')
+  c.width = img.width; c.height = img.height
+  const x = c.getContext('2d', { willReadFrequently: true })
+  x.drawImage(img, 0, 0)
+  if (!v) return c
+  const d = x.getImageData(0, 0, c.width, c.height)
+  tingi(d.data, v, gatto)
   x.putImageData(d, 0, 0)
   return c
 }
 const vestiti = new Map()
 export function gatto(p, v = 0, foglio = 'gatto') {
   const k = `${foglio}/${p}/${v}`
-  if (!vestiti.has(k)) vestiti.set(k, immagine(`${foglio}-${String(p).padStart(2, '0')}`).then((i) => ritinto(i, v)).catch((e) => { vestiti.delete(k); throw e }))
+  if (!vestiti.has(k)) vestiti.set(k, immagine(`${foglio}-${String(p).padStart(2, '0')}`).then((i) => ritinto(i, v, p)).catch((e) => { vestiti.delete(k); throw e }))
   return vestiti.get(k)
 }
 /** Disegna un gatto in un canvas della pagina (schede, elenco dei personaggi). */

@@ -4,7 +4,7 @@
 // Ogni sezione si rifà solo quando cambiano i suoi dati; una riga senza dati non c'è. Le risposte sono quelle della
 // bacheca (`Risposta`), con la stessa bozza.
 import { testo as parole } from './testi.js'
-import { MESTIERI, SCEGLIBILI } from './dati.js'
+import { MESTIERI, SCEGLIBILI, A_MANO } from './dati.js'
 import { el, svg, scrivi, ridisegna, ritrai, POSA, Lungo, Risposta } from './bacheca.js'
 
 const COLORI = 6, LARGO = 820
@@ -309,7 +309,9 @@ export class Libro {
   }
   cambia(p, v) {
     const ora = this.voluto || { p: this.a.personaggio, v: this.a.variante || 0 }
-    this.voluto = { p: p ?? ora.p, v: v ?? ora.v, quando: Date.now() }
+    // Un gatto che si sceglie solo a mano ha colori suoi: si comincia dal primo.
+    const suoi = p !== null && p !== ora.p && A_MANO.includes(p)
+    this.voluto = { p: p ?? ora.p, v: v ?? (suoi ? 0 : ora.v), quando: Date.now() }
     this.azioni.cambiaGatto(this.chiave, this.voluto.p, this.voluto.v)
     this.vesti(this.a, this.t.libro)
   }

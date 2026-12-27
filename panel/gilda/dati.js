@@ -121,11 +121,15 @@ const sveglio = (a) => ordine.indexOf(a.stato) < 3
 
 const numero = (v) => Number.isFinite(v) ? v : null
 const valido = (x, n) => Number.isInteger(x) && x >= 0 && x < n
-export const PERSONAGGI = 18
+export const PERSONAGGI = 19
 const PICCOLO = 15, ASSISTENTE = 16
 /** The cats a person can pick: all but the kittens' own, which `assegna` would take back. */
 export const SCEGLIBILI = Array.from({ length: PERSONAGGI }, (_, i) => i).filter(p => p !== PICCOLO)
-const comuni = SCEGLIBILI.filter(p => p !== ASSISTENTE)
+/** Picked by hand only: nobody gets one of these by itself, so the faces already given out stay as they are. */
+export const A_MANO = [18]
+const comuni = SCEGLIBILI.filter(p => p !== ASSISTENTE && !A_MANO.includes(p))
+/** A face its owner can keep: a common one, or a special one picked by hand. */
+const tenibile = (f) => comuni.includes(f.p) || (f.mio === true && SCEGLIBILI.includes(f.p))
 const voltoValido = (f) => record(f) && valido(f.p, PERSONAGGI) && valido(f.v, 6) && numero(f.visto) !== null && f.visto >= 0
 
 function preferito(chiavi, volti, q) {
@@ -161,7 +165,7 @@ export function assegna(volti, chiavi, opzioni = {}) {
     }
     if (!f) continue
     const i = comuni.indexOf(f.p)
-    if (i < 0 && !(f.p === ASSISTENTE && f.mio === true)) {
+    if (!tenibile(f)) {
       tutti.delete(k)
       continue
     }
@@ -278,7 +282,7 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa) {
     contestoPct: Number.isFinite(a.contestoPct) ? a.contestoPct : null, sub, ruolo: stringa(a.ruolo),
     scheda: stringa(a.scheda), inSfondo: Boolean(a.inSfondo), server, apri: bersaglio(a, b),
     foto: botId && impronta ? { tipo: 'sua', bot: botId, impronta } : emoji ? { tipo: 'emoji', testo: emoji } : null,
-    personaggio: voltoOk && volto.p !== PICCOLO ? volto.p : comuni[seme % comuni.length], variante: voltoOk ? volto.v : (seme >>> 8) % 6, seme
+    personaggio: voltoOk && (volto.p === ASSISTENTE || tenibile(volto)) ? volto.p : comuni[seme % comuni.length], variante: voltoOk ? volto.v : (seme >>> 8) % 6, seme
   }
 }
 
