@@ -12,7 +12,7 @@
 .g-att::before { content: ""; position: absolute; left: 14%; right: 14%; bottom: 0; height: calc(66px * var(--s)); pointer-events: auto; }
 .g-att:focus-visible { outline: none; }
 .g-att:focus-visible .g-nome { outline: 2px solid #fff; outline-offset: 1px; }
-.g-nome { position: absolute; left: 50%; top: calc(100% + var(--giu, 4px)); transform: translateX(-50%); pointer-events: auto; max-width: var(--lw, 100%); width: max-content; display: flex; flex-direction: column; align-items: center; padding: 0 7px 1px; font-size: calc(10.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); line-height: 1.55; color: #fff6e2; background: linear-gradient(90deg, #0b080c00, #0b080ce6 12%, #0b080ce6 88%, #0b080c00); white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.g-nome { position: absolute; left: 50%; top: calc(100% + var(--giu, 4px)); transform: translateX(-50%); pointer-events: auto; min-width: var(--li, 0); max-width: var(--lw, 100%); width: max-content; display: flex; flex-direction: column; align-items: center; padding: 0 7px 1px; font-size: calc(10.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); line-height: 1.55; color: #fff6e2; background: linear-gradient(90deg, #0b080c00, #0b080ce6 12%, #0b080ce6 88%, #0b080c00); white-space: nowrap; text-shadow: 0 1px 2px #000; }
 .g-nome b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* Il titolo di un lavoro, su due righe quando in una non sta: le decide righe.js, qui si scrivono (l'altezza la conta palco.js, altaTarga). */
 .g-due .g-nome { padding-top: 1px; line-height: 1.3; }

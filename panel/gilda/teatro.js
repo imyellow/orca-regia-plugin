@@ -191,7 +191,11 @@ export class Teatro {
     const lungo = (testo, peso, corpo) => this.lungo(testo, `${peso} ${corpo.toFixed(2)}px ${this.lettere}`)
     this.lettere ||= getComputedStyle(this.radice).fontFamily
     const nome = lungo(righe.nome, d.piccolo ? 500 : 600, px) + (righe.faccia ? 1.4 * px + 4 : 0)
-    const sotto = righe.sotto.reduce((n, x) => n + lungo(x, 400, px * 0.9) + 5, righe.zampe ? 2.6 * px : 0)
+    // Il tempo conta sempre quanto la sua forma più larga: «9m» che diventa «10m» non deve spostare nessuno. Cinque punti tra un pezzo e l'altro.
+    const pezzi = righe.sotto.map((x) => lungo(x, 400, px * 0.9))
+    if (righe.tempo) pezzi.push(Math.max(...righe.tempo.map((x) => lungo(x, 400, px * 0.9))))
+    if (righe.zampe) pezzi.push(2.6 * px)
+    const sotto = pezzi.reduce((n, x) => n + x + 5, -5)
     const bordo = (d.piccolo ? 8 : d.stato === 'aspetta' ? 18 : 14) + 2
     if (!righe.due) return Math.ceil(Math.max(nome, sotto) + bordo)
     const id = px.toFixed(2) + '|' + righe.nome
@@ -219,6 +223,8 @@ export class Teatro {
       // Se manca lo spazio di una o due lettere si stringe appena il carattere: i puntini ne occuperebbero di più.
       const { lw = 100, lm = lw, intera = lw } = a.posto, stretta = due ? 1 : lw / intera
       n.style.setProperty('--lw', Math.floor(lw) + 'px'); n.style.setProperty('--lm', Math.ceil(lm) + 'px')
+      // Larga quanto il suo posto, anche quando il tempo scritto è più corto: così il fondo non si allarga e si stringe.
+      n.style.setProperty('--li', a.d.piccolo ? 0 : Math.floor(Math.min(lw, intera)) + 'px')
       n.style.setProperty('--fn', stretta < 1 && stretta >= 0.86 ? (stretta - 0.005).toFixed(3) : 1)
       n.style.setProperty('--dw', (a.posto.dw || 170).toFixed(0) + 'px'); n.style.setProperty('--dx', (a.posto.dx || 0).toFixed(0) + 'px')
       n.tabIndex = a.esce ? -1 : 0

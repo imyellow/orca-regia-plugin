@@ -223,7 +223,7 @@ export class Gilda {
     const scritto = due && spezzato ? spezzato.righe.map((x) => `<span class="g-riga">${e(x)}</span>`).join(spezzato.unione) : e(nome)
     return {
       html: `${bolla}${icona}<span class="g-nome"><span>${faccia}<b>${scritto}</b></span>${sotto}</span>`,
-      righe: { nome, due, faccia: Boolean(faccia), sotto: [mod, quanto && T.durata(tempo)].filter(Boolean), zampe: a.piccoli?.length || 0 },
+      righe: { nome, due, faccia: Boolean(faccia), sotto: mod ? [mod] : [], tempo: quanto ? T.durate : null, zampe: a.piccoli?.length || 0 },
       dice: [a.nome, T.stati[k] + (tempo === null ? '' : ' · ' + T.durata(tempo)), a.modello, frase || (a.fa !== a.nome ? a.fa : '')].filter(Boolean).join('\n')
     }
   }

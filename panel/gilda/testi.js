@@ -10,10 +10,12 @@ const breve = (s, min, h, g) => (ms) => {
 }
 const molti = (n, uno, piu) => `${n} ${n === 1 ? uno : piu}`
 const durataEn = breve('s', 'm', 'h', 'd'), durataZh = breve('秒', '分', '小时', '天')
+/** Every shape a duration takes, with two digits: the hall keeps room for the widest, so that time going by moves nothing. */
+const forme = (...unita) => unita.map((u) => '00' + u)
 
 export const TESTI = {
   en: {
-    durata: durataEn,
+    durata: durataEn, durate: forme('s', 'm', 'h', 'd'),
     fa: (ms) => (ms < MIN ? 'just now' : durataEn(ms) + ' ago'),
     motivi: { CLI: 'Orca did not take it. Nothing was sent.', sessione: 'This chat cannot take messages right now.', input: 'This text cannot be sent: it is empty, too long, or starts with “--”.' },
     nascosti: (n) => `${molti(n, 'older one is', 'older ones are')} not shown`,
@@ -78,7 +80,7 @@ export const TESTI = {
     figliStati: { lavoro: 'Working', aspetta: 'Waiting', finito: 'Done', errore: 'Error', fermo: 'Idle', riposo: 'Resting' }
   },
   'zh-CN': {
-    durata: durataZh,
+    durata: durataZh, durate: forme('秒', '分', '小时', '天'),
     fa: (ms) => (ms < MIN ? '刚刚' : durataZh(ms) + '前'),
     motivi: { CLI: 'Orca 没有接受，内容没有发送。', sessione: '这个聊天现在无法接收消息。', input: '这段内容无法发送：为空、太长，或以“--”开头。' },
     nascosti: (n) => `另有 ${n} 个较早的没有显示`,

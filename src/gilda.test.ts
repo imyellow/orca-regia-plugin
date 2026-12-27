@@ -1177,6 +1177,29 @@ test('a bot and a kitten keep one line whatever the name', () => {
   assert.ok(p.posti.get('a0')!.righe)
 })
 
+test('time that goes by moves nothing: same seats, same nameplates, same lines, in both languages', () => {
+  const S = 1000, M = 60 * S, O = 60 * M, durate = [5 * S, 15 * S, 59 * S, M, 9 * M, 10 * M, 59 * M, O, 9 * O, 10 * O, 23 * O, 24 * O, 12 * 24 * O]
+  const modelli = ['claude-sonnet-5-6', 'gpt-6.3-astra', 'gemini-flash', 'claude-opus-5-6']
+  for (const lingua of ['en', 'zh-CN']) for (const [nome, sala] of Object.entries(sale())) for (const W of [380, 1200]) {
+    const g: any = Object.assign(Object.create(Gilda.prototype), { T: testo(lingua), s: { richieste: [] }, foto: new Map(), attori: new Map() })
+    // The real measuring of the hall, with letters of a known width.
+    const metro = { font: '', measureText: (t: string) => ({ width: largoDi(parseFloat(metro.font.split(' ')[1]))(t) }) }
+    const teatro: any = Object.assign(Object.create(Teatro.prototype), { targa: (a: any) => g.targa(a), metro, lettere: 'x', misure: new Map(), titoli: new Map() })
+    let n = 0
+    const veste = (a: any) => a && { ...a, nome: 'x', titolo: TITOLI[(n * 5) % TITOLI.length], modello: modelli[n++ % 4], piccoli: a.piccoli.map((k: any) => ({ ...k, breve: 'Explore' })) }
+    const gruppi: any[] = sala.map((q: any) => ({ ...q, capo: veste(q.capo), attori: q.attori.map(veste) }))
+    const foto = (dopo: number) => {
+      // Not everybody started together: each one is at another point of the list.
+      let i = 0
+      const ora = (a: any) => a && { ...a, da: Date.now() - durate[(i++ * 3 + dopo) % durate.length] - 300 }
+      const p: any = disponi({ gruppi: gruppi.map(q => ({ ...q, capo: ora(q.capo), attori: q.attori.map(ora) })), W, alt: 760, misura: (a: any, s: number, tipo: string) => teatro.misura(a, s, tipo) })
+      return { s: p.s, H: p.H, posti: [...p.posti].map(([k, q]: any) => [k, q.x, q.y, q.lw, q.lm, q.righe?.righe]) }
+    }
+    const prima = foto(0)
+    for (let dopo = 1; dopo < durate.length; dopo++) assert.deepEqual(foto(dopo), prima, `${lingua} ${nome} ${W} +${dopo}`)
+  }
+})
+
 test('the hall mirrors dispatch: the leader in the middle, one thread per member, kittens in the circle of whoever called them', () => {
   const gruppi = sale().squadra
   for (const W of [476, 1290]) {
