@@ -153,7 +153,7 @@ export class Gilda {
     if (!this.attori.size) { this.libro.chiudi(); this.scrivi('nessuno'); this.teatro?.mostra([]); return }
     this.scrivi('')
     try {
-      this.teatro ??= new Teatro(el('div', '', this.palco), { targa: (a) => this.targa(a), cartello: (g, n) => this.cartello(g, n), scegli: (k) => this.scegli(k), visibile: () => Math.max(420, innerHeight - this.sopra() - this.testa.offsetHeight - this.sotto()) })
+      this.teatro ??= new Teatro(el('div', '', this.palco), { targa: (a, spezzato) => this.targa(a, spezzato), cartello: (g, n) => this.cartello(g, n), scegli: (k) => this.scegli(k), visibile: () => Math.max(420, innerHeight - this.sopra() - this.testa.offsetHeight - this.sotto()) })
     } catch (err) { console.error('[gilda]', err); this.guasto = 'webgl'; this.scrivi('errore'); return }
     const t = this.teatro
     t.fermo = fermo; t.filtro = this.filtro || null; t.scenaScelta = this.scenaScelta
@@ -204,7 +204,8 @@ export class Gilda {
     this.testa._h = h; this.testa.innerHTML = h
     if (fuoco) [...this.testa.querySelectorAll('[data-k]')].find((x) => x.dataset.k === fuoco)?.focus({ preventScroll: true })
   }
-  targa(a) {
+  /** `spezzato`: le due righe decise dal palco (righe.js), se il titolo non sta in una. */
+  targa(a, spezzato) {
     if (a.piccolo) return this.targhina(a)
     const T = this.T, k = a.stato, tempo = k === 'finito' && a.fine ? Date.now() - a.fine : a.da ? Date.now() - a.da : null
     const segno = (n, classe = '') => `<span class="g-segno ${classe}" data-n="${n}"></span>`
@@ -217,9 +218,12 @@ export class Gilda {
     const faccia = f?.url && f.impronta === a.foto.impronta ? `<img alt="" src="${e(f.url)}">` : a.foto?.tipo === 'emoji' ? `<em>${e(a.foto.testo)}</em>` : ''
     const quanto = tempo === null ? '' : e(T.durata(tempo)), sveglio = k !== 'riposo', mod = sveglio ? modelloBreve(a.modello) : ''
     const sotto = mod || quanto || a.piccoli?.length ? `<small>${mod ? `<s>${e(mod)}</s>` : ''}${quanto ? `<i>${quanto}</i>` : ''}${a.piccoli?.length ? `<i class="g-zampe">${a.piccoli.length}</i>` : ''}</small>` : ''
+    // Solo il titolo di un lavoro può andare su due righe; il nome di un bot sta accanto alla sua faccia, su una.
+    const due = !a.bot, nome = (due && a.titolo) || a.breve || a.nome
+    const scritto = due && spezzato ? spezzato.righe.map((x) => `<span class="g-riga">${e(x)}</span>`).join(spezzato.unione) : e(nome)
     return {
-      html: `${bolla}${icona}<span class="g-nome"><span>${faccia}<b>${e(a.breve || a.nome)}</b></span>${sotto}</span>`,
-      righe: { nome: a.breve || a.nome, faccia: Boolean(faccia), sotto: [mod, quanto && T.durata(tempo)].filter(Boolean), zampe: a.piccoli?.length || 0 },
+      html: `${bolla}${icona}<span class="g-nome"><span>${faccia}<b>${scritto}</b></span>${sotto}</span>`,
+      righe: { nome, due, faccia: Boolean(faccia), sotto: [mod, quanto && T.durata(tempo)].filter(Boolean), zampe: a.piccoli?.length || 0 },
       dice: [a.nome, T.stati[k] + (tempo === null ? '' : ' · ' + T.durata(tempo)), a.modello, frase || (a.fa !== a.nome ? a.fa : '')].filter(Boolean).join('\n')
     }
   }

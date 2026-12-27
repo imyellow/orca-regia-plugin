@@ -14,6 +14,11 @@
 .g-att:focus-visible .g-nome { outline: 2px solid #fff; outline-offset: 1px; }
 .g-nome { position: absolute; left: 50%; top: calc(100% + var(--giu, 4px)); transform: translateX(-50%); pointer-events: auto; max-width: var(--lw, 100%); width: max-content; display: flex; flex-direction: column; align-items: center; padding: 0 7px 1px; font-size: calc(10.5px * (0.6 + 0.4 * var(--s)) * var(--fn, 1)); line-height: 1.55; color: #fff6e2; background: linear-gradient(90deg, #0b080c00, #0b080ce6 12%, #0b080ce6 88%, #0b080c00); white-space: nowrap; text-shadow: 0 1px 2px #000; }
 .g-nome b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Il titolo di un lavoro, su due righe quando in una non sta: le decide righe.js, qui si scrivono (l'altezza la conta palco.js, altaTarga). */
+.g-due .g-nome { padding-top: 1px; line-height: 1.3; }
+.g-riga { display: block; overflow: hidden; text-overflow: ellipsis; }
+.g-att.g-tronco:hover .g-nome b, .g-att.g-tronco.scelto .g-nome b { white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.g-att.g-tronco:hover .g-riga, .g-att.g-tronco.scelto .g-riga { display: inline; }
 .g-nome > span { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .g-nome small { display: flex; max-width: 100%; justify-content: center; gap: 5px; font-size: 0.9em; line-height: 1.35; color: #d8c293; }
 .g-nome small s { text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

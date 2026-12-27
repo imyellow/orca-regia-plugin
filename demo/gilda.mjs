@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -16,6 +16,14 @@ function simula(scenario, caseBot, immagine) {
     'Implement keyboard shortcuts', '调查固定星的距离', 'Monitor staging servers', '分析每日流量',
     'Review pull request', 'テストを実行', '部署预览环境', 'Design map icons',
     '翻译操作手册', '核对付款记录', '拆解下周任务', '返信メール', 'Fix scrolling bug', '北斗七星'
+  ]
+  // `titles`, `titlescrowd`: invented titles of every length that people really write, 18 to 70 columns (a Chinese character counts two).
+  const titoli = [
+    'Redraw the tide chart legend icons', '整理潮汐观测站记录', 'Fix the harbor map zoom on small touch screens', '为潮汐图表增加深色模式配色',
+    'Move the lighthouse archives to a new storage layout', '修复灯塔地图缩放问题', 'Compare three star catalogues and list the mismatches',
+    '核对北极星目录里的重复项', '给 Lighthouse Maps 加上离线缓存与自动同步检查', 'Check each coastal station report for missing depth readings by May',
+    'https://example.org/harbor/tide-atlas-charts-2', '翻译海岸观测手册第三章节', 'Icon audit',
+    'https://example.org/atlas/tide-chart-legend-redesign-for-small-screens'
   ]
   const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
   const ricco = ['mixed', 'busy'].includes(scenario)
@@ -42,7 +50,7 @@ function simula(scenario, caseBot, immagine) {
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -95,6 +103,15 @@ function simula(scenario, caseBot, immagine) {
           progetto('field-notes', [a(3, 'al lavoro', 'Offline sync'), a(4, 'al lavoro', 'Release notes')]),
           progetto('lumen-web', [a(6, 'al lavoro', 'Pricing page copy'), a(7, 'fermo', 'Icon audit')])]
       }
+      case 'titles': {
+        const s = ['al lavoro', 'al lavoro', 'al lavoro', 'aspetta te', 'al lavoro', 'al lavoro', 'errore', 'al lavoro', 'al lavoro', 'al lavoro', 'aspetta te', 'finito', 'al lavoro', 'al lavoro']
+        const tra = (da, a) => titoli.slice(da, a).map((t, j) => agente(da + j, s[da + j], t))
+        return [casa(), progetto('tide-atlas', tra(0, 6)), progetto('观星手册', tra(6, 11)), progetto('harbor-web', tra(11, 14))]
+      }
+      case 'titlescrowd': return Array.from({ length: 9 }, (_, g) => progetto('Porto ' + (g + 1), Array.from({ length: g < 6 ? 7 : 6 }, (_, j) => {
+        const i = (g < 6 ? g * 7 : 42 + (g - 6) * 6) + j
+        return agente(i, i % 5 === 4 ? 'al lavoro' : stati[i % 5], titoli[(i * 5) % titoli.length])
+      })))
       case 'empty': return [progetto('Archivio', [])]
       case 'one': return [progetto('Faro', [agente(0, 'al lavoro')])]
       case 'many': {
@@ -147,7 +164,8 @@ function simula(scenario, caseBot, immagine) {
     // Atlas sent five agents out; Nova sent one.
     if (leggimi) return [1, 2, 3, 4, 6].includes(i) ? sessione(100) : i === 5 ? sessione(103) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
-    if (!ricco && scenario !== 'many' && scenario !== 'live') return null
+    if (scenario === 'titles') return i < 5 ? sessione(100) : i > 6 && i < 11 ? sessione(6) : null
+    if (!ricco && !['many', 'live', 'titlescrowd'].includes(scenario)) return null
     // Include a malformed cycle alongside a real two-level dispatch.
     if (i === 8 || i === 9) return sessione(17 - i)
     if (ricco && i === 0) return sessione(100)

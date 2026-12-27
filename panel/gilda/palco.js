@@ -80,43 +80,70 @@ function largoTra(t, y0, y1) {
 
 /* ——— Quanto posto prende ognuno. Misure alla scala 1, dal piede del suo tavolo. ——— */
 const GATTINO = { w: 70, h: 66 }, DOMANDA = 72
-/** Un agente col suo tavolo e, davanti, i gattini che ha chiamato: `su` sopra il piede, `giu` sotto (targhetta e gattini). */
-function unita(a, capo = false) {
-  const n = a.piccoli?.length || 0, col = n < 5 ? n : n < 9 ? 4 : n < 16 ? 5 : 6, file = n ? Math.ceil(n / col) : 0
-  return { a, capo, col, file, w: Math.max(capo ? 140 : 104, col * GATTINO.w + (n ? 16 : 0)), su: (capo ? 138 : 97) + (a.stato === 'aspetta' ? DOMANDA : 0), giu: 40 + (n ? file * GATTINO.h + 12 : 0) }
+/** I caratteri delle targhette, gli stessi di gilda.css (.g-nome), e quanto può essere largo un titolo (in caratteri interi). */
+export const CORPO = { tavola: 11.5, banco: 10.5, sedia: 10.5, terra: 9.5 }
+const TITOLO_MAX = 14.8, lettera = (s) => 0.6 + 0.4 * s
+/** Quanto è alta una targhetta di un agente col titolo su `n` righe, più la riga del modello e del tempo. */
+export const altaTarga = (tipo, n, s) => (tipo === 'terra' ? 15 * s : n > 1 ? CORPO[tipo] * lettera(s) * (n * 1.3 + 1.215) + 2 : 33 * s)
+/** Quanto scende in più, alla scala 1, chi ha il titolo su due righe. */
+const scende = (tipo, s) => Math.max(0, altaTarga(tipo, 2, s) - 33 * s) / s
+
+/**
+ * Le targhette prima di sapere dove vanno, misurate una volta alla scala 1: il titolo su una riga e il bordo intorno;
+ * `due` è la larghezza del titolo su due righe (`null` per chi sta sempre su una: bot e gattini).
+ */
+function metro(gruppi, misura) {
+  const m = new Map()
+  if (misura) for (const g of gruppi) for (const a of [g.capo, ...g.attori]) if (a) {
+    const tipo = a === g.capo ? 'tavola' : 'banco', v = misura(a, 1, tipo)
+    m.set(a.chiave, typeof v === 'object' ? { nome: v.nome, bordo: v.bordo, due: v.nome > 60 ? v.spezza(TITOLO_MAX * CORPO[tipo]).w : null } : { nome: v - 16, bordo: 16, due: null })
+  }
+  return m
 }
-const somma = (v) => v.reduce((n, x) => n + x.w, 0)
+/** Un titolo che nel posto solito non sta su una riga, e non per una lettera o due (quelle le aggiusta il carattere, vedi teatro.js). */
+const stretto = (x, solita, s) => Boolean(x) && x.due !== null && x.nome * lettera(s) + x.bordo > solita * s * 1.04
+
+/** Un agente col suo tavolo e, davanti, i gattini che ha chiamato: `su` sopra il piede, `giu` sotto (targhetta e gattini). */
+function unita(a, capo, { m, s }) {
+  const n = a.piccoli?.length || 0, col = n < 5 ? n : n < 9 ? 4 : n < 16 ? 5 : 6, file = n ? Math.ceil(n / col) : 0
+  // Un titolo lungo va su due righe: la targhetta (`tag`, quanto è larga) scende di più.
+  const x = m.get(a.chiave), due = stretto(x, capo ? 128 : 104, s), piu = due ? scende(capo ? 'tavola' : 'banco', s) : 0
+  // A un titolo corto, a cui manca poco per stare su una riga, si cerca prima quel poco. La riga sotto non conta: il tempo
+  // che passa non deve spostare i tavoli.
+  const larga = (v) => (v * lettera(s) + x.bordo) / s, tag = !x ? 0 : due && larga(x.nome) > (capo ? 160 : 130) ? larga(x.due) : larga(x.nome)
+  return { a, capo, col, file, due, piu, tag, w: Math.max(capo ? 140 : 104, col * GATTINO.w + (n ? 16 : 0)), su: (capo ? 138 : 97) + (a.stato === 'aspetta' ? DOMANDA : 0), giu: 40 + piu + (n ? file * GATTINO.h + 12 : 0) }
+}
+/** Quanto si devono scostare due vicini perché le loro targhette ci stiano intere. Ai due capi della fila possono sporgere. */
+const scosta = (a, b) => (a.due || b.due || a.tag > a.w || b.tag > b.w ? Math.max(0, (a.tag + b.tag) / 2 + 8 - (a.w + b.w) / 2) : 0)
+const somma = (v) => v.reduce((n, x) => n + x.w, 0), comoda = (v) => v.reduce((n, x, i) => n + x.w + (i ? scosta(v[i - 1], x) : 0), 0)
 
 /**
  * Una squadra vista dall'alto: chi l'ha mandata al centro, gli altri intorno. Dà le file, dall'alto in basso; in ognuna
  * le unità da sinistra a destra. `C` è la larghezza che c'è, `forma` quanti stanno ai lati e se qualcuno sta dietro.
  */
-export function anello(capo, membri, C, forma) {
-  const file = [], resto = membri.map((a) => unita(a)).sort((x, y) => Number(x.file > 0) - Number(y.file > 0))
+function anello(capo, membri, C, forma, come) {
+  const file = [], larga = come.agio ? comoda : somma, resto = membri.map((a) => unita(a, false, come)).sort((x, y) => Number(x.file > 0) - Number(y.file > 0))
   if (capo) {
-    const c = unita(capo, true), sin = [], des = []
-    let w = c.w
+    const c = unita(capo, true, come), sin = [], des = []
     // Ai lati va chi non ha gattini: la fila del capo resta bassa.
-    while (resto.length && !resto[0].file && sin.length + des.length < forma.lati && w + resto[0].w <= C) { const u = resto.shift(); w += u.w; (sin.length > des.length ? des : sin).push(u) }
+    while (resto.length && !resto[0].file && sin.length + des.length < forma.lati && larga(sin.length > des.length ? [...sin.toReversed(), c, ...des, resto[0]] : [resto[0], ...sin.toReversed(), c, ...des]) <= C) (sin.length > des.length ? des : sin).push(resto.shift())
     // Uno solo di lato sta da una parte: si lascia dove il conto dei posti lo mette, purché non resti da solo nella squadra.
     file.push({ u: [...sin.reverse(), c, ...des], centro: true })
     if (forma.dietro && resto.length > 2) {
       const d = []
-      let q = 0
       const max = Math.ceil(resto.filter((u) => !u.file).length / 2)
-      while (d.length < max && !resto[0].file && q + resto[0].w <= C) { const u = resto.shift(); q += u.w; d.push(u) }
+      while (d.length < max && !resto[0].file && larga([...d, resto[0]]) <= C) d.push(resto.shift())
       if (d.length) file.unshift({ u: d, dietro: true })
     }
   }
   while (resto.length) {
     // File equilibrate: mai cinque sopra e uno solo sotto.
-    const tot = somma(resto), righe = Math.ceil(tot / C), giusto = righe > 1 ? Math.min(C, (tot / righe) * 1.18) : C, f = []
-    let q = 0
-    while (resto.length && (!f.length || q + resto[0].w <= giusto)) { const u = resto.shift(); q += u.w; f.push(u) }
+    const tot = larga(resto), righe = Math.ceil(tot / C), coppia = come.agio ? larga(resto.slice(0, 2)) : 0, giusto = righe > 1 ? Math.min(C, Math.max((tot / righe) * 1.18, coppia)) : C, f = []
+    while (resto.length && (!f.length || larga([...f, resto[0]]) <= giusto)) f.push(resto.shift())
     file.push({ u: f })
   }
   let h = 0
-  for (const f of file) { f.w = somma(f.u); f.su = Math.max(...f.u.map((u) => u.su)); f.giu = Math.max(...f.u.map((u) => u.giu)); f.y = h + f.su; h += f.su + f.giu + 6 }
+  for (const f of file) { f.w = larga(f.u); f.su = Math.max(...f.u.map((u) => u.su)); f.giu = Math.max(...f.u.map((u) => u.giu)); f.y = h + f.su; h += f.su + f.giu + 6 }
   return { file, w: Math.max(150, ...file.map((f) => f.w)), h }
 }
 
@@ -136,40 +163,43 @@ function prepara(gruppi) {
 
 const TITOLO = 27, COPPIA = { w: 196, h: 112 }
 /** Mette tutto in fila su una stanza larga W alla scala `s`: dice quanto è alta. */
-function prova({ squadre, pausa, t, s, forma }) {
+function prova({ squadre, pausa, t, s, forma, m, agio }) {
+  const come = { m, s, agio }
+  // Chi riposa con un titolo lungo abbassa la targhetta: tutti i tavolini si distanziano uguale.
+  const piu = pausa.some(({ a }) => stretto(m.get(a.chiave), 98, s)) ? scende('sedia', s) : 0, coppiaH = COPPIA.h + piu
   const su = t.dati.su * t.h - t.via + 30 * s, file = []
   let y = su
   const c = squadre.slice(), p = pausa.slice()
   while (c.length) {
     // Il pavimento si stringe o si allarga scendendo: si rifà il conto sull'altezza che la fila occupa davvero.
     let [a, b] = largoTra(t, y + 60 * s, y + 260 * s), C = Math.max(208, (b - a) / s)
-    let an = anello(c[0].capo, c[0].attori, C, forma);
+    let an = anello(c[0].capo, c[0].attori, C, forma, come);
     [a, b] = largoTra(t, y + 60 * s, y + (TITOLO + an.h) * s)
-    if ((b - a) / s < C) { C = Math.max(208, (b - a) / s); an = anello(c[0].capo, c[0].attori, C, forma) }
+    if ((b - a) / s < C) { C = Math.max(208, (b - a) / s); an = anello(c[0].capo, c[0].attori, C, forma, come) }
     const fila = [{ q: c.shift(), an }]
     let usate = an.w, h = an.h
     for (let i = 0; i < c.length;) {
       const resto = C - usate - 28
       if (resto < 150) break
-      const bn = anello(c[i].capo, c[i].attori, resto, forma)
+      const bn = anello(c[i].capo, c[i].attori, resto, forma, come)
       if (bn.w > resto || bn.h > h * 1.2) { i++; continue }
       fila.push({ q: c[i], an: bn }); usate += bn.w + 28; h = Math.max(h, bn.h); c.splice(i, 1)
     }
     h += TITOLO
     // Quel che avanza di lato è un angolo per chi riposa: niente mezzo pavimento vuoto.
-    const col = p.length ? Math.floor((C - usate - 16) / COPPIA.w) : 0, giu = Math.floor(h / COPPIA.h)
+    const col = p.length ? Math.floor((C - usate - 16) / COPPIA.w) : 0, giu = Math.floor(h / coppiaH)
     if (col > 0 && giu > 0) {
       const m = p.splice(0, Math.min(p.length, col * giu * 2)), colonne = Math.min(col, Math.ceil(m.length / 2))
-      fila.push({ pausa: m, colonne, an: { w: colonne * COPPIA.w, h: Math.ceil(m.length / 2 / colonne) * COPPIA.h } }); usate += colonne * COPPIA.w + 16
+      fila.push({ pausa: m, colonne, an: { w: colonne * COPPIA.w, h: Math.ceil(m.length / 2 / colonne) * coppiaH } }); usate += colonne * COPPIA.w + 16
     }
-    file.push({ y, h: h * s, fila, usate }); y += h * s
+    file.push({ y, h: h * s, fila, usate, C }); y += h * s
   }
   while (p.length) {
-    const h = COPPIA.h * s, [a, b] = largoTra(t, y + h * 0.4, y + h), n = Math.max(1, Math.floor((b - a) / (COPPIA.w * s)))
+    const h = coppiaH * s, [a, b] = largoTra(t, y + h * 0.4, y + h), n = Math.max(1, Math.floor((b - a) / (COPPIA.w * s)))
     const m = p.splice(0, n * 2), colonne = Math.ceil(m.length / 2)
-    file.push({ y, h, fila: [{ pausa: m, colonne, an: { w: colonne * COPPIA.w, h: COPPIA.h } }], usate: colonne * COPPIA.w }); y += h
+    file.push({ y, h, fila: [{ pausa: m, colonne, an: { w: colonne * COPPIA.w, h: coppiaH } }], usate: colonne * COPPIA.w }); y += h
   }
-  return { file, s, t, su, fondo: y }
+  return { file, s, t, su, fondo: y, piu, coppiaH }
 }
 
 const FORME = { stretto: [{ lati: 2, dietro: false }, { lati: 2, dietro: true }, { lati: 0, dietro: false }], largo: [{ lati: 4, dietro: false }, { lati: 6, dietro: false }, { lati: 2, dietro: false }, { lati: 2, dietro: true }] }
@@ -177,19 +207,29 @@ const ARREDO = { taverna: [7, 5, 6, 8, 5], piazza: [7, 6, 7, 5, 7], biblio: [10,
 
 /**
  * Dispone squadre e attori. `alt`: l'altezza visibile. Le figure crescono finché tutto si vede senza scorrere; se non ci
- * sta, restano a misura leggibile e il posto si allunga. `misura(attore, s, tipo)`: quanto è larga la sua targhetta per intero.
+ * sta, restano a misura leggibile e il posto si allunga. `misura(attore, s, tipo)`: quanto è larga la sua targhetta per intero;
+ * di chi può avere il titolo su due righe dà invece `{ nome, sotto, bordo, intera, spezza(max) }` (vedi righe.js).
  */
 export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false, misura = null, misuraCartello = null }) {
   W = Math.max(260, W)
-  const pronti = prepara(gruppi), base = W < 360 ? 0.84 : 0.96, forme = W < 620 ? FORME.stretto : FORME.largo
+  const pronti = { ...prepara(gruppi), m: metro(gruppi, misura) }, base = W < 360 ? 0.84 : 0.96, forme = W < 620 ? FORME.stretto : FORME.largo
   const breve = taglio(prima, W, false, basso), lunga = taglio(prima, W, true, basso), intera = breve.h - breve.via
   // Quanto serve sotto l'ultima fila: poco se l'immagine è tagliata, di più se si vedono i barili in primo piano.
   const altezza = (p) => p.fondo + (p.t.lungo ? 0.07 * p.t.h + 16 * p.s : 14 * p.s)
-  const tenta = (s, forma) => { const p = prova({ ...pronti, t: breve, s, forma }); return altezza(p) <= intera && alt <= intera ? p : prova({ ...pronti, t: lunga, s, forma }) }
-  let scelto = null
-  for (let s = stringi(W / 460, base, 1.75); s > base - 0.09 && !scelto; s -= 0.04) for (const forma of forme) { const p = tenta(s, forma); if (altezza(p) <= alt + 1) { scelto = p; break } }
-  if (!scelto) for (const s of [base, base * 0.92]) for (const forma of forme) { const p = tenta(s, forma); if (!scelto || altezza(p) < altezza(scelto) * 0.93) scelto = p }
-  const { file, s, t, su } = scelto, H = Math.round(Math.max(alt, altezza(scelto))), scena = { tipo: prima, t, H, su }
+  const tenta = (s, forma, agio) => { const p = prova({ ...pronti, t: breve, s, forma, agio }); return altezza(p) <= intera && alt <= intera ? p : prova({ ...pronti, t: lunga, s, forma, agio }) }
+  const cerca = (agio, minima) => { for (let s = stringi(W / 460, base, 1.75); s > minima; s -= 0.04) for (const forma of forme) { const p = tenta(s, forma, agio); if (altezza(p) <= alt + 1) return p } }
+  const bassa = (agio, scale) => { let v = null; for (const s of scale) for (const forma of forme) { const p = tenta(s, forma, agio); if (!v || altezza(p) < altezza(v) * 0.93) v = p } return v }
+  // Quante file, su cento, non hanno posto per i loro titoli: solo se ce n'è si danno posti più larghi, e solo se costa poco
+  // (gatti appena più piccoli, o una sala un po' più lunga: al massimo un quinto, meno se le file strette sono poche).
+  const strette = (p) => { const v = p.file.flatMap((r) => r.fila.flatMap((q) => (q.an.file || []).map((f) => comoda(f.u) > (r.fila.length > 1 ? q.an.w : r.C) + 1))); return v.filter(Boolean).length / Math.max(1, v.length) }
+  let scelto = cerca(false, base - 0.09)
+  if (scelto) scelto = (strette(scelto) && cerca(true, Math.max(base - 0.09, scelto.s - 0.09))) || scelto
+  else {
+    scelto = bassa(false, [base, base * 0.92])
+    const q = strette(scelto), p = q && bassa(true, [scelto.s]), h = altezza(scelto)
+    if (p && altezza(p) <= (h > alt + 1 ? h * (1 + Math.min(0.2, q * 0.6)) : alt + 1)) scelto = p
+  }
+  const { file, s, t, su, piu: piuGiu, coppiaH } = scelto, H = Math.round(Math.max(alt, altezza(scelto))), scena = { tipo: prima, t, H, su }
   const posti = new Map(), arredi = [], cartelli = [], fili = [], cerchi = [], pieni = []
   const occupa = (x, y, w, h) => pieni.push([x - w / 2, y - h, x + w / 2, y])
 
@@ -198,12 +238,12 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     m.forEach(({ a: at, g }, i) => {
       const n = Math.floor(i / 2), c = n % colonne, r = Math.floor(n / colonne), sm = semeDi(m[n * 2].a.chiave), qui = Math.min(colonne, coppie - r * colonne)
       const mx = cx + (c - (qui - 1) / 2) * giro + (caso(sm, 1) - 0.5) * Math.max(0, giro - COPPIA.w * s) * 0.7
-      const terra = y + (r + 1) * COPPIA.h * s - 40 * s + (caso(sm, 2) - 0.5) * 10 * s, solo = m.length - n * 2 === 1
+      const terra = y + (r + 1) * coppiaH * s - (40 + piuGiu) * s + (caso(sm, 2) - 0.5) * 10 * s, solo = m.length - n * 2 === 1
       if (!(i % 2)) { const tx = mx + (solo ? 32 * s : 0); arredi.push({ foglio: 'arredi', i: sm % 5 === 0 ? 5 : sm & 1, x: tx, y: terra + 10 * s, w: 58 * s }); occupa(tx, terra + 12 * s, 62 * s, 60 * s) }
       const x = mx + (solo ? -22 * s : (i % 2 ? 49 : -49) * s), sedia = [3, 9, 3, 4][Math.floor(caso(at.seme, 5) * 4)], yy = terra + (caso(at.seme, 3) - 0.5) * 8 * s
       arredi.push({ foglio: 'arredi', i: sedia, x, y: yy - 3 * s, w: (sedia === 4 ? 58 : sedia === 9 ? 52 : 32) * s, dietro: true, di: at.chiave })
       // `lato`: da che parte sta l'amico con cui divide il tavolino.
-      posti.set(at.chiave, { x, y: yy, terra: yy + 6 * s, tipo: 'sedia', scena, g, a: at, targa: 4 * s, lato: solo ? 1 : i % 2 ? -1 : 1, tavolo: m[n * 2].a.chiave }); occupa(x, yy + 30 * s, 96 * s, 92 * s)
+      posti.set(at.chiave, { x, y: yy, terra: yy + 6 * s, tipo: 'sedia', scena, g, a: at, targa: 4 * s, due: stretto(pronti.m.get(at.chiave), 98, s), lato: solo ? 1 : i % 2 ? -1 : 1, tavolo: m[n * 2].a.chiave }); occupa(x, yy + 30 * s, 96 * s, 92 * s)
     })
   }
   const mette = (u, x, y, q) => {
@@ -211,16 +251,16 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     if (u.capo) {
       const w = 124 * s
       arredi.push({ foglio: 'tavole', i: sm % 3 === 0 ? 1 : sm % 3 === 1 ? 0 : 2, x, y, w, di: a.chiave })
-      posti.set(a.chiave, { x, y: y - 47 * s, terra: y, tipo: 'tavola', scena, g: q.g, a, targa: 49 * s }); occupa(x, y + 38 * s, w, 170 * s)
+      posti.set(a.chiave, { x, y: y - 47 * s, terra: y, tipo: 'tavola', scena, g: q.g, a, targa: 49 * s, due: u.due }); occupa(x, y + (38 + u.piu) * s, w, (170 + u.piu) * s)
     } else {
       arredi.push({ foglio: 'banchi', i: BANCO[a.mestiere] ?? 0, x, y, w: 86 * s, di: a.chiave })
-      posti.set(a.chiave, { x, y: y - 15 * s, terra: y, tipo: 'banco', scena, g: q.g, a, targa: 17 * s }); occupa(x, y + 38 * s, 100 * s, 132 * s)
+      posti.set(a.chiave, { x, y: y - 15 * s, terra: y, tipo: 'banco', scena, g: q.g, a, targa: 17 * s, due: u.due }); occupa(x, y + (38 + u.piu) * s, 100 * s, (132 + u.piu) * s)
       if (q.capo) fili.push({ da: q.capo.chiave, a: a.chiave })
     }
     const pic = a.piccoli || []
     if (!pic.length) return
     // I gattini stanno in un cerchio di luce davanti a chi li ha chiamati, a file sfalsate.
-    const gh = GATTINO.h * s, y0 = y + 38 * s, cw = (u.col * GATTINO.w + 22) * s
+    const gh = GATTINO.h * s, y0 = y + (38 + u.piu) * s, cw = (u.col * GATTINO.w + 22) * s
     cerchi.push({ di: a.chiave, x, y: y0 + (u.file * gh) / 2 + 3 * s, w: cw, h: u.file * gh + 6 * s, seme: a.seme })
     pic.forEach((m, i) => {
       const r = Math.floor(i / u.col), qui = Math.min(u.col, pic.length - r * u.col), passo = Math.min(GATTINO.w + (qui < 3 ? 8 : 0), (u.w - 6) / qui) * s
@@ -255,7 +295,10 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
         const yf = cima + (TITOLO + fila.y) * s, [l, d] = libero(t, yf), manca = Math.max(0, (d - l) - fila.w * s)
         // Le file si aprono un poco a ventaglio; con una squadra di fianco ognuna resta nella sua corsia.
         const apri = r.fila.length > 1 ? Math.max(0, w - fila.w * s) : Math.min(manca, w * 0.3), passo = Math.min(apri / Math.max(1, fila.u.length), 30 * s)
-        const totale = fila.w * s + passo * (fila.u.length - 1)
+        // Chi ha una targhetta larga si scosta dal vicino, fin dove c'è pavimento.
+        const base = somma(fila.u) * s, largo1 = r.fila.length > 1 ? w : d - l, vuoti = fila.u.slice(1).map((u, i) => Math.max(passo, scosta(fila.u[i], u) * s)), chiesti = vuoti.reduce((n, x) => n + x, 0)
+        const quota = chiesti > passo * vuoti.length + 0.01 ? Math.min(1, Math.max(0, largo1 - base) / chiesti) : 1
+        const totale = base + chiesti * quota
         let ux = cx - totale / 2
         // Il capo resta al centro della sua squadra, anche con un lato solo.
         if (fila.centro && fila.u.length % 2 === 0 && fila.w + 104 <= an.w) ux += (fila.u.length / 2 > fila.u.findIndex((u) => u.capo) ? 52 : -52) * s
@@ -263,7 +306,7 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
         const meta = ux + totale / 2
         fila.u.forEach((u, i) => {
           const px = ux + (u.w * s) / 2, lontano = Math.min(1.6, Math.abs(px - meta) / (110 * s)), sm2 = u.a.seme
-          ux += u.w * s + passo
+          ux += u.w * s + (vuoti[i] ?? 0) * quota
           // Davanti chi sta all'estremo piega verso il capo; dietro, il contrario. E nessuno è allineato al millimetro.
           const arco = u.capo ? 0 : fila.dietro ? lontano * 5 : fila.centro ? 3 : -lontano * 5
           mette(u, px + (u.capo ? 0 : (caso(sm2, 1) - 0.5) * 7 * s), yf + (arco + (u.capo ? 0 : (caso(sm2, 2) - 0.5) * (fila.u.length > 1 ? 9 : 4))) * s, q)
@@ -284,29 +327,44 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     pieni.push(q); arredi.push({ foglio: 'arredi', i: idee[i % idee.length], x: xx, y: yy, w })
   }
 
-  // Ogni targhetta prende la larghezza del suo nome, finché non tocca quella del vicino: lo spazio che a uno avanza va all'altro.
-  const tutti = [...posti.values()], alta = (p) => (p.tipo === 'terra' ? 15 : 33) * s
-  const solita = (p) => (p.tipo === 'tavola' ? 128 : p.tipo === 'terra' ? 84 : 104) * s
-  for (const p of tutti) { p.intera = misura ? misura(p.a, s, p.tipo) : solita(p); p.vuole = Math.max(44 * s, Math.min(p.intera, 230 * s)) }
+  const tutti = [...posti.values()], alta = (p) => altaTarga(p.tipo, p.due ? 2 : 1, s), mezzo = (p) => 2 * Math.min(p.x - 2, W - 2 - p.x)
+  // La pergamena di chi aspetta: larga finché non tocca quella di un vicino che aspetta anche lui, e mai fuori dai bordi.
+  for (const p of tutti) if (p.a.stato === 'aspetta') {
+    let dw = 176 * (0.5 + 0.5 * s)
+    for (const o of tutti) if (o !== p && o.a.stato === 'aspetta' && Math.abs(o.y - p.y) < 66 * s) dw = Math.min(dw, Math.max(84 * s, Math.abs(o.x - p.x) - 4))
+    // Con la targhetta di una squadra di fianco si fa a metà.
+    for (const o of tutti) if (o !== p && o.tipo !== 'terra' && o.y + o.targa < p.y - 80 * s && o.y + o.targa + alta(o) > p.y - 150 * s) dw = Math.min(dw, Math.max(84 * s, 2 * (Math.abs(o.x - p.x) - 52 * s)))
+    p.dw = dw; p.dx = Math.max(0, dw / 2 + 5 - p.x) - Math.max(0, p.x + dw / 2 + 5 - W)
+  }
+  // Ogni targhetta prende la larghezza che le serve, finché non tocca quella del vicino: lo spazio che a uno avanza va all'altro.
+  const solita = (p) => (p.tipo === 'tavola' ? 128 : p.tipo === 'terra' ? 84 : 104) * s, massima = (p) => TITOLO_MAX * CORPO[p.tipo] * lettera(s)
   for (const p of tutti) {
-    let largo = p.vuole
+    const v = misura ? misura(p.a, s, p.tipo) : solita(p)
+    p.titolo = typeof v === 'object' ? v : null
+    p.intera = p.titolo ? Math.ceil(Math.max(v.nome, v.sotto) + v.bordo) : v
+    // Su due righe chiede solo quel che gli serve; se poi avanza posto, un titolo corto torna su una.
+    p.vuole = p.lw = Math.max(44 * s, p.due ? Math.max(v.sotto, v.spezza(massima(p)).w) + v.bordo + 1 : Math.min(p.intera, 230 * s))
+  }
+  const posto = (p, chiede, altrui) => {
+    let largo = chiede
     const y0 = p.y + p.targa, y1 = y0 + alta(p)
     for (const o of tutti) if (o !== p) {
       const q0 = o.y + o.targa, dx = Math.abs(o.x - p.x)
-      if (y0 < q0 + alta(o) && q0 < y1) {
-        const d = dx - 2 * s, parte = d * (p.tipo === o.tipo ? 1 : p.tipo === 'tavola' ? 1.12 : o.tipo === 'tavola' ? 0.88 : 1)
-        largo = Math.min(largo, Math.max(44 * s, parte, 2 * d - o.vuole))
-      }
-      // Oltre la misura solita, mai addosso a un altro gatto o al suo tavolo.
+      if (y0 < q0 + alta(o) && q0 < y1) largo = Math.min(largo, altrui(o, dx - 2 * s))
+      // Oltre la misura solita, mai addosso a un altro gatto, al suo tavolo o alla sua domanda.
       if (y0 < o.terra && o.y - (o.tipo === 'terra' ? 42 : 64) * s < y1) largo = Math.min(largo, Math.max(solita(p), 2 * (dx - (o.tipo === 'terra' ? 20 : 40) * s)))
+      if (o.dw && y0 < o.y - 80 * s && o.y - 150 * s < y1) largo = Math.min(largo, Math.max(60 * s, 2 * (Math.abs(o.x + o.dx - p.x) - o.dw / 2 - 2 * s)))
     }
-    const bordo = 2 * Math.min(p.x - 2, W - 2 - p.x)
-    p.lw = Math.min(largo, bordo); p.lm = Math.min(p.intera, bordo)
-    if (p.a.stato !== 'aspetta') continue
-    // La pergamena: larga finché non tocca quella di un vicino che aspetta anche lui, e mai fuori dai bordi.
-    let dw = 176 * (0.5 + 0.5 * s)
-    for (const o of tutti) if (o !== p && o.a.stato === 'aspetta' && Math.abs(o.y - p.y) < 66 * s) dw = Math.min(dw, Math.max(84 * s, Math.abs(o.x - p.x) - 4))
-    p.dw = dw; p.dx = Math.max(0, dw / 2 + 5 - p.x) - Math.max(0, p.x + dw / 2 + 5 - W)
+    return Math.min(largo, mezzo(p))
+  }
+  for (const p of tutti) p.lw = posto(p, p.vuole, (o, d) => Math.max(44 * s, d * (p.tipo === o.tipo ? 1 : p.tipo === 'tavola' ? 1.12 : o.tipo === 'tavola' ? 0.88 : 1), 2 * d - o.vuole))
+  for (const p of tutti) {
+    p.lm = Math.min(p.intera, mezzo(p))
+    if (!p.due) continue
+    const v = p.titolo
+    if (p.intera <= massima(p) + v.bordo && posto(p, p.intera, (o, d) => 2 * d - o.lw) >= p.intera) { p.lw = p.intera; p.due = false; continue }
+    const r = p.righe = v.spezza(p.lw - v.bordo)
+    p.lw = Math.min(p.lw, Math.ceil(Math.max(r.w, v.sotto) + v.bordo)); p.lm = Math.min(Math.ceil(Math.max(r.tronco ? v.intera : r.w, v.sotto) + v.bordo + 1), mezzo(p))
   }
   // Anche il cartello di una squadra prende il posto che gli serve, finché ai lati non trova un gatto, una targhetta o un altro cartello.
   for (const c of cartelli) {

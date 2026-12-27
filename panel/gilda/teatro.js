@@ -1,5 +1,6 @@
 // Il teatro: mette insieme palco, attori e motore, e sopra ci stende le targhette (HTML, leggibili e premibili).
-import { disponi, libero, SCENE } from './palco.js'
+import { disponi, libero, SCENE, CORPO } from './palco.js'
+import { titolo } from './righe.js'
 import { Attore } from './attori.js'
 import { Vita } from './vita.js'
 import { creaMotore } from './motore.js'
@@ -61,10 +62,10 @@ const ONDE = { fiamma: [3.2, 5, 7.5, 0.1], lume: [1.4, 2.2, 8, 0.1], stoffa: [2.
 const ALTO = { colomba: 46, topo: 26, libro: 40, farfalla: 18, gomitolo: 20 }
 
 export class Teatro {
-  /** `targa(attore)` dà l'HTML della targhetta; `cartello(gruppo, n)` quello di un progetto; `scegli(chiave)` un clic. */
+  /** `targa(attore, righe)` dà l'HTML della targhetta; `cartello(gruppo, n)` quello di un progetto; `scegli(chiave)` un clic. */
   constructor(radice, { targa, cartello, scegli, visibile = () => innerHeight }) {
     Object.assign(this, { radice, targa, cartello, scegli, visibile })
-    this.metro = document.createElement('canvas').getContext('2d'); this.misure = new Map(); this.misura = this.misura.bind(this); this.misuraCartello = this.misuraCartello.bind(this)
+    this.metro = document.createElement('canvas').getContext('2d'); this.misure = new Map(); this.titoli = new Map(); this.misura = this.misura.bind(this); this.misuraCartello = this.misuraCartello.bind(this)
     radice.classList.add('g-teatro')
     this.tela = document.createElement('canvas')
     this.tela.setAttribute('aria-hidden', 'true')
@@ -181,14 +182,22 @@ export class Teatro {
     const conto = righe.conto ? this.lungo(righe.conto, `600 ${(px * 0.86).toFixed(2)}px ${st.fontFamily}`) + 7 + righe.conto.length * 0.03 * px : 0
     return Math.ceil(this.lungo(righe.nome, `600 ${px.toFixed(2)}px ${st.getPropertyValue('--titoli')}`) + righe.nome.length * 0.03 * px + conto + (righe.corona ? 1.5 * px + 7 : 0) + 32)
   }
-  /** Quanto è larga una targhetta scritta per intero: gli stessi caratteri di gilda.css (.g-nome). */
+  /**
+   * Quanto è larga una targhetta scritta per intero: gli stessi caratteri di gilda.css (.g-nome). Se il titolo può andare
+   * su due righe dà anche le parti (`nome`, `sotto`, il `bordo` intorno) e come si spezza.
+   */
   misura(d, s, tipo) {
-    const { righe } = this.targa(d), px = (d.piccolo ? 9.5 : tipo === 'tavola' ? 11.5 : 10.5) * (0.6 + 0.4 * s)
+    const { righe } = this.targa(d), px = (d.piccolo ? CORPO.terra : CORPO[tipo]) * (0.6 + 0.4 * s)
     const lungo = (testo, peso, corpo) => this.lungo(testo, `${peso} ${corpo.toFixed(2)}px ${this.lettere}`)
     this.lettere ||= getComputedStyle(this.radice).fontFamily
     const nome = lungo(righe.nome, d.piccolo ? 500 : 600, px) + (righe.faccia ? 1.4 * px + 4 : 0)
     const sotto = righe.sotto.reduce((n, x) => n + lungo(x, 400, px * 0.9) + 5, righe.zampe ? 2.6 * px : 0)
-    return Math.ceil(Math.max(nome, sotto) + (d.piccolo ? 8 : d.stato === 'aspetta' ? 18 : 14) + 2)
+    const bordo = (d.piccolo ? 8 : d.stato === 'aspetta' ? 18 : 14) + 2
+    if (!righe.due) return Math.ceil(Math.max(nome, sotto) + bordo)
+    const id = px.toFixed(2) + '|' + righe.nome
+    let t = this.titoli.get(id)
+    if (!t) { if (this.titoli.size > 500) this.titoli.clear(); this.titoli.set(id, (t = titolo(righe.nome, (x) => { this.metro.font = `600 ${px.toFixed(2)}px ${this.lettere}`; return this.metro.measureText(x).width }, px))) }
+    return { nome, sotto, bordo, spezza: t.spezza, intera: t.intera }
   }
   targhette() {
     for (const [k, a] of this.attori) {
@@ -202,13 +211,13 @@ export class Teatro {
       const q = a.posto, g = `translate(${q.x.toFixed(1)}px,${q.y.toFixed(1)}px)`
       if (n._g !== g) { n._g = g; n.style.transform = g }
       n.style.zIndex = Math.round(q.y) + (a.d.stato === 'aspetta' ? 50000 : 0); n.style.setProperty('--giu', q.targa.toFixed(1) + 'px')
-      const h = this.targa(a.d)
+      const due = a.posto.righe, h = this.targa(a.d, due)
       if (n._h !== h.html) { n._h = h.html; n.innerHTML = h.html }
       if (n.getAttribute('aria-label') !== h.dice) { n.setAttribute('aria-label', h.dice); n.title = h.dice }
       const spento = this.filtro && a.d.stato !== this.filtro
-      n.className = `g-att g-${a.d.stato} g-${a.posto.tipo}${k === this.scelto ? ' scelto' : ''}${spento ? ' spento' : ''}${a.esce ? ' esce' : ''}${a.d.piccolo ? ' g-piccolo' : ''}${a.fuori ? ' g-via' : ''}`
+      n.className = `g-att g-${a.d.stato} g-${a.posto.tipo}${k === this.scelto ? ' scelto' : ''}${spento ? ' spento' : ''}${a.esce ? ' esce' : ''}${a.d.piccolo ? ' g-piccolo' : ''}${a.fuori ? ' g-via' : ''}${due ? ' g-due' : ''}${due?.tronco ? ' g-tronco' : ''}`
       // Se manca lo spazio di una o due lettere si stringe appena il carattere: i puntini ne occuperebbero di più.
-      const { lw = 100, lm = lw, intera = lw } = a.posto, stretta = lw / intera
+      const { lw = 100, lm = lw, intera = lw } = a.posto, stretta = due ? 1 : lw / intera
       n.style.setProperty('--lw', Math.floor(lw) + 'px'); n.style.setProperty('--lm', Math.ceil(lm) + 'px')
       n.style.setProperty('--fn', stretta < 1 && stretta >= 0.86 ? (stretta - 0.005).toFixed(3) : 1)
       n.style.setProperty('--dw', (a.posto.dw || 170).toFixed(0) + 'px'); n.style.setProperty('--dx', (a.posto.dx || 0).toFixed(0) + 'px')

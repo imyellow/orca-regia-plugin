@@ -11,7 +11,8 @@ import { Bacheca, Risposta } from '../panel/gilda/bacheca.js'
 import { Gilda } from '../panel/gilda/gilda.js'
 import { Libro } from '../panel/gilda/libro.js'
 import { Teatro } from '../panel/gilda/teatro.js'
-import { disponi, libero, NOMI_SCENE } from '../panel/gilda/palco.js'
+import { disponi, libero, NOMI_SCENE, altaTarga, CORPO } from '../panel/gilda/palco.js'
+import { titolo } from '../panel/gilda/righe.js'
 import { Attore } from '../panel/gilda/attori.js'
 import { ingombro } from '../panel/gilda/strade.js'
 import { Vita } from '../panel/gilda/vita.js'
@@ -103,7 +104,7 @@ test('an actor keeps its metadata and a clean detail separately from the questio
   }
   const r = uno(a)
   assert.deepEqual(r, {
-    chiave: 'Porto/Research/', nome: 'Research', breve: 'Research', bot: false, botId: null,
+    chiave: 'Porto/Research/', nome: 'Research', breve: 'Research', titolo: 'Research', bot: false, botId: null,
     stato: 'aspetta', anche: true, mestiere: 'ricerca', fa: 'Go?', testo: '星'.repeat(599) + '…',
     capo: null, aiutanti: [], sotto: 0, attivita: 'lavora', domandaBreve: 'Go?',
     domanda: 'Go?', da: 0, agente: 'Codex', modello: 'demo', sforzo: 'high', contestoPct: 0,
@@ -1074,6 +1075,106 @@ test('a nameplate takes the width of its name when there is room, and never touc
   // Uno solo nella sala: il nome si legge tutto, ben oltre la misura solita.
   const solo: any = disponi({ gruppi: sale().sola, W: 900, alt: 760, misura: () => 190 }).posti.get('s0')
   assert.equal(solo.lw, 190)
+})
+
+/* I titoli su due righe. Un carattere cinese è largo quanto il corpo, una lettera poco più della metà: come PingFang. */
+const largoDi = (corpo: number) => (t: string) => [...t].reduce((n, c) => n + (c.codePointAt(0)! > 0x2e80 ? 1 : 0.52) * corpo, 0)
+const spezza = (t: string, max: number) => titolo(t, largoDi(10), 10).spezza(max)
+const TITOLI = [
+  '整理潮汐观测站记录', '为潮汐图表增加深色模式配色', '核对北极星目录里的重复项', 'Redraw the tide chart legend icons', 'Fix the harbor map zoom on small touch screens',
+  'Move the lighthouse archives to a new storage layout', 'Compare three star catalogues and list the mismatches', 'Check each coastal station report for missing depth readings by May',
+  '给 Lighthouse Maps 加上离线缓存与自动同步检查', 'https://example.org/harbor/tide-atlas-charts-2', 'Icon audit', 'tide-chart-legend-redesign-for-small-screens'
+]
+
+test('a title breaks between words into two lines of about the same length, and loses nothing', () => {
+  const r = spezza('Move the lighthouse archives to a new storage layout', 160)
+  assert.deepEqual(r.righe, ['Move the lighthouse archives', 'to a new storage layout'])
+  assert.equal(r.tronco, false)
+  for (const t of TITOLI) for (const max of [40, 90, 140, 170, 400]) {
+    const { righe, unione, tronco, w } = spezza(t, max), m = largoDi(10)
+    assert.equal(righe.length, 2)
+    assert.equal(righe.join(unione), t)
+    assert.ok(m(righe[0]) <= max && w <= max, `${t} ${max}`)
+    if (!tronco) assert.ok(m(righe[1]) <= max, `${t} ${max}`)
+    if (!tronco && !/[\u3000-\uffff/]/.test(t) && t.includes(' ')) assert.equal(unione, ' ', `${t} ${max}`)
+  }
+})
+
+test('Chinese never leaves one character alone, nor a comma or a bracket on the wrong side', () => {
+  for (const t of ['整理潮汐观测站记录', '修复「极光」页面。', '升级到新版本，再检查日志', 'Internationalization 图', '核对（北境）观测台的目录']) for (const max of [60, 90, 130]) {
+    const { righe, tronco } = spezza(t, max)
+    if (tronco) continue
+    if (/[^\x00-\xff]{4}/.test(t)) assert.ok([...righe[0]].length > 1 && [...righe[1]].length > 1, `${t} ${righe}`)
+    assert.ok(!/^[，。、」）]/.test(righe[1]) && !/[「（]$/.test(righe[0]), `${t} ${righe}`)
+  }
+})
+
+test('a link or a word longer than the nameplate is cut, a longer title keeps its first line full', () => {
+  assert.deepEqual(spezza('https://example.org/harbor/tide-atlas-charts-2', 160).righe, ['https://example.org/', 'harbor/tide-atlas-charts-2'])
+  assert.equal(spezza('a'.repeat(40), 120).tronco, false)
+  const r = spezza('Check each coastal station report for missing depth readings by May', 150)
+  assert.equal(r.tronco, true)
+  assert.equal(r.righe[0], 'Check each coastal station')
+})
+
+/** La targhetta come la misura il teatro, coi caratteri finti di qui sopra. */
+const conTitoli = (scelta: (i: number) => string) => {
+  const nomi = new Map<string, string>()
+  return (a: any, s: number, tipo: string) => {
+    if (!nomi.has(a.chiave)) nomi.set(a.chiave, scelta(nomi.size))
+    const px = (CORPO as any)[a.piccolo ? 'terra' : tipo] * (0.6 + 0.4 * s), t = titolo(nomi.get(a.chiave)!, largoDi(px), px), sotto = 14 * 0.52 * px
+    if (a.piccolo || a.bot) return Math.ceil(60 * s)
+    return { nome: t.largo, sotto, bordo: a.stato === 'aspetta' ? 20 : 16, spezza: t.spezza, intera: t.intera }
+  }
+}
+/** I rettangoli che una targhetta non deve toccare: le altre, le teste dei gatti, i cartelli, le domande. */
+const controlla = (p: any, dove: string) => {
+  const v: any[] = [...p.posti.values()], s = p.s
+  const tocca = (a: number[], b: number[]) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1
+  const targa = (q: any) => [q.x - q.lw / 2, q.y + q.targa, q.x + q.lw / 2, q.y + q.targa + altaTarga(q.tipo, q.righe ? 2 : 1, s)]
+  for (const a of v) {
+    const t = targa(a), chi = `${dove} ${a.a.chiave}`
+    assert.ok(t[0] >= 0 && t[2] <= p.W && t[3] <= p.H, `${chi} fuori`)
+    assert.ok(!a.righe || (a.righe.righe.length === 2 && !a.a.piccolo && !a.a.bot), `${chi} righe`)
+    assert.ok(a.righe || a.a.piccolo || a.a.bot || a.lw >= Math.min(a.intera, 90 * s), `${chi} ${a.lw} ${a.intera}`)
+    for (const b of v) if (b !== a) {
+      const altro = `${chi} su ${b.a.chiave}`
+      if (Math.abs(a.x - b.x) > 46 * s || a.tipo !== 'terra' || b.tipo !== 'terra') assert.ok(!tocca(t, targa(b)), altro)
+      // La testa e il busto: 60 dei 66 punti del gatto, larghi 32 (un gattino 24 su 36).
+      const [m, su] = b.tipo === 'terra' ? [12, 36] : [16, 60]
+      if (a.tipo !== 'terra' && b.tipo !== 'sedia') assert.ok(!tocca(t, [b.x - m * s, b.y - su * s, b.x + m * s, b.y]), `${altro}: gatto`)
+      if (a.tipo !== 'terra' && (b.tipo === 'banco' || b.tipo === 'tavola')) { const w = (b.tipo === 'tavola' ? 62 : 43) * s; assert.ok(!tocca(t, [b.x - w, b.y, b.x + w, b.terra]), `${altro}: tavolo`) }
+      if (a.tipo !== 'terra' && b.dw) assert.ok(!tocca(t, [b.x + b.dx - b.dw / 2, b.y - (b.tipo === 'tavola' ? 156 : 146) * s, b.x + b.dx + b.dw / 2, b.y - 80 * s]), `${altro}: domanda`)
+    }
+    if (a.tipo !== 'terra') for (const c of p.cartelli) assert.ok(!tocca(t, [c.x, c.y, c.x + c.w, c.y + 20 * s]), `${chi}: cartello ${c.g.id}`)
+  }
+}
+
+test('nameplates of one or two lines never touch each other, a cat, a desk, a sign or a question', () => {
+  const casi: [string, (i: number) => string][] = [['misti', i => TITOLI[(i * 5) % TITOLI.length]], ['lunghi', () => TITOLI[7]], ['cinesi', () => TITOLI[1]]]
+  for (const prima of NOMI_SCENE) for (const [nome, gruppi] of Object.entries(sale())) for (const W of [330, 380, 476, 620, 900, 1200, 1920]) for (const [quali, scelta] of casi) {
+    controlla(disponi({ gruppi, W, alt: 760, prima, misura: conTitoli(scelta) }), `${prima} ${nome} ${W} ${quali}`)
+  }
+})
+
+test('with room a title up to 52 columns is whole on two lines, a short one stays on one, and the nameplate is narrower than before', () => {
+  for (const W of [380, 1200]) for (const t of TITOLI) {
+    const p = disponi({ gruppi: sale().sola, W, alt: 760, misura: conTitoli(() => t) }), q: any = p.posti.get('s0'), f = 0.6 + 0.4 * p.s
+    assert.ok(q.lw <= 172 * f + 20 && q.lw < 230 * p.s, `${t} ${q.lw}`)
+    assert.equal(Boolean(q.righe), largoDi(1)(t) > 14.8, t)
+    const colonne = [...t].reduce((n, c) => n + (c.codePointAt(0)! > 0x2e80 ? 2 : 1), 0)
+    if (q.righe && colonne <= 52) assert.equal(q.righe.tronco, false, `${t} ${W}`)
+    if (colonne > 60) assert.equal(q.righe.tronco, true, `${t} ${W}`)
+  }
+})
+
+test('a bot and a kitten keep one line whatever the name', () => {
+  const gruppi: any = sale().squadra
+  gruppi[0].capo = { ...gruppi[0].capo, bot: true }
+  const p = disponi({ gruppi, W: 1200, alt: 760, misura: conTitoli(() => TITOLI[7]) })
+  assert.equal(p.posti.get('a')!.righe, undefined)
+  for (const [k, q] of p.posti) if (k.startsWith('sub:')) assert.equal(q.righe, undefined)
+  assert.ok(p.posti.get('a0')!.righe)
 })
 
 test('the hall mirrors dispatch: the leader in the middle, one thread per member, kittens in the circle of whoever called them', () => {

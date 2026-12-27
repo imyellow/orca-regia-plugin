@@ -65,7 +65,7 @@ export function pulito(testo, max) {
   return tronca(s, max)
 }
 
-function breveDi(nome, server) {
+function breveDi(nome, server, max = 32) {
   const coda = server && ' (' + server + ')'
   const base = (coda && nome.endsWith(coda) && nome.length > coda.length ? nome.slice(0, -coda.length) : nome).trim()
   const s = base.replace(/^(?:\s|\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|[\u200d\ufe0f]|[0-9#*]\ufe0f?\u20e3)+/u, '') || base
@@ -74,10 +74,10 @@ function breveDi(nome, server) {
       const url = new URL(s)
       const fine = url.pathname.split('/').filter(Boolean).pop()
       // Orca accorcia i titoli lunghi: qui i puntini finirebbero attaccati a un nome che è già intero.
-      return tronca((fine ? decodeURIComponent(fine) : url.hostname).replace(/(.)(?:…|\.{3})$/, '$1'), 32)
+      return tronca((fine ? decodeURIComponent(fine) : url.hostname).replace(/(.)(?:…|\.{3})$/, '$1'), max)
     } catch { /* Un URL incompleto rimane un titolo. */ }
   }
-  return tronca(s, 32)
+  return tronca(s, max)
 }
 
 export function chiaveAttore(a, stanza) {
@@ -267,7 +267,7 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa) {
   const riferimento = stato === 'aspetta' ? numero(quando) ?? ora : ora
   const da = turno?.esito === 'corso' && inizio !== null ? inizio : Number.isFinite(a.da) ? a.da : attesaDa ?? (Number.isFinite(riferimento) && Number.isFinite(a.daSecondi) ? riferimento - a.daSecondi * 1000 : null)
   return {
-    chiave, nome, breve: breveDi(nome, server), bot: Boolean(a.bot), botId, stato, anche,
+    chiave, nome, breve: breveDi(nome, server), titolo: breveDi(nome, server, 96), bot: Boolean(a.bot), botId, stato, anche,
     capo: stringa(e?.capo) || null, aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
     sotto: 0, attivita: 'lavora', domandaBreve: tronca(domanda, 60),
     mestiere: mestiereDi(a), fa: tronca((stato === 'aspetta' && domanda) || testo, 90), testo, domanda, da,
