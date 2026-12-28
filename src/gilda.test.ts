@@ -6,7 +6,7 @@ import { FORSE } from './fonti'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { PERSONAGGI, SCEGLIBILI, assegna, continuita, testoRisposta, MESTIERI, chiaveAttore, differenze, mestiereDi, pulito, scena } from '../panel/gilda/dati.js'
+import { PERSONAGGI, SCEGLIBILI, assegna, continuita, testoRisposta, MESTIERI, chiaveAttore, differenze, mestiereDi, pulito, scena, aperti } from '../panel/gilda/dati.js'
 import { Bacheca, Risposta } from '../panel/gilda/bacheca.js'
 import { Gilda } from '../panel/gilda/gilda.js'
 import { Libro } from '../panel/gilda/libro.js'
@@ -17,6 +17,10 @@ import { Attore } from '../panel/gilda/attori.js'
 import { ingombro } from '../panel/gilda/strade.js'
 import { Vita } from '../panel/gilda/vita.js'
 import { TESTI, testo } from '../panel/gilda/testi.js'
+import { BOTS, HOME, demoCli } from '../demo/demo.mjs'
+import { componi, normaCli } from './norma'
+import { NEUTRE } from './opzioni'
+import type { Bot, Quadro } from './protocol'
 
 type Campi = Record<string, unknown>
 const progetto = (nome: string, agenti: Campi[], schede: string[] = []) => ({ nome, agenti, schede })
@@ -282,7 +286,7 @@ test('scene differences report keys, departing actors and status transitions, ig
 
 test('missing, malformed and old snapshots are safe and the input stays unchanged', () => {
   for (const q of [null, undefined, {}, { progetti: 'none' }, { progetti: [null, 2] }]) {
-    assert.deepEqual(scena(q), { gruppi: [], vuote: [], conti, richieste: [] })
+    assert.deepEqual(scena(q), { gruppi: [], vuote: [], conti, richieste: [], mandate: [] })
   }
   const q = {
     progetti: [{ nome: 'A', agenti: [null, avatar, { stato: '__proto__', nome: 5, da: Infinity, contestoPct: NaN }] }, {}],
@@ -1992,4 +1996,241 @@ test('the hand-picked cat starts from its first colours; the others keep the col
 test('every word of the Guild is there in both languages', () => {
   const chiavi = (x: any, via = ''): string[] => Object.entries(x).flatMap(([k, v]) => v && typeof v === 'object' ? chiavi(v, via + k + '.') : [via + k])
   assert.deepEqual(chiavi(TESTI['zh-CN']).sort(), chiavi(TESTI.en).sort())
+})
+
+/* The Guild on the pictures the worker really composes (norma.ts), not on hand-written ones: what the Queue does, it does too. */
+const ORA = Date.UTC(2026, 5, 10, 12, 0, 0), MINUTI = 60000
+type Vero = { cli?: (c: Record<string, any>) => void; codaBot?: string; inviate?: Record<string, { o: number; quando: number }>; adesso?: number; altro?: Record<string, unknown> }
+function quadroVero({ cli = () => {}, codaBot = '', inviate = {}, adesso = ORA, altro = {} }: Vero = {}): Quadro {
+  const c = demoCli(ORA) as Record<string, any>, perBot: Record<string, any> = {}
+  cli(c)
+  for (const b of c['bot list'].bots) perBot[b.id] = { item: c['bot item list --bot ' + b.id], lavori: c['bot work list --bot ' + b.id], chat: c['bot chats --bot ' + b.id] }
+  const parte = normaCli({ bots: c['bot list'].bots, perBot, schede: c['worktree ps --limit 300'].worktrees, automazioni: [], posta: [], operai: c.operai } as any, HOME)
+  const q = componi({ adesso, cli: { parte, quando: adesso, errore: null }, motore: { parte: null, errore: null }, motoreSpento: true, api: { workspaces: null }, botInArrivo: [], casa: HOME, opzioni: { ...NEUTRE, codaBot }, inviate, ...altro } as any)
+  return Object.assign(q, { scelte: inviate, invioScelte: { suo: true } }) as Quadro
+}
+const itemDi = (c: Record<string, any>, b: { id: string }, n: number) => c['bot item list --bot ' + b.id].items.find((i: any) => i.number === n)
+const ATLANTE = BOTS.atlas.id, SAGGIO = BOTS.sage.id
+/** The keys the Queue has waiting on the person, sent ones apart: what `daDecidereFila` in viste.js counts. */
+const inCoda = (q: Quadro) => {
+  const voci = new Map([...q.coda.voci, ...q.coda.altre].map(v => [v.uid, v]))
+  const v = q.coda.fila.filter(f => f.tipo === 'item' && voci.get(f.uid)?.stato === 'needs_you').map(f => voci.get(f.uid)!)
+  return { aspettano: v.filter(x => !x.inviata || x.inviata.fermo).map(x => x.uid).sort(), mandate: v.filter(x => x.inviata && !x.inviata.fermo).map(x => x.uid).sort() }
+}
+const uidDi = (v: any[]) => v.filter(r => r.tipo === 'item').map(r => r.item.uid).sort()
+const gattoDi = (s: any, botId: string) => s.gruppi.flatMap((g: any) => [g.capo, ...g.attori]).find((a: any) => a?.botId === botId)
+
+test('the Guild asks for the same items as the one queue, with the same keys, whoever holds the queue', () => {
+  for (const codaBot of ['', 'Atlas', 'Sage', 'Nobody here']) {
+    const q = quadroVero({ codaBot }), r = scena(q).richieste
+    assert.deepEqual(uidDi(r), inCoda(q).aspettano, codaBot)
+    assert.equal(r.filter((x: any) => x.tipo === 'item').length, 4)
+  }
+  // Two bots with one name on this computer, and the same item number: each request keeps the key of its own bot.
+  const q = quadroVero({ codaBot: ATLANTE, cli: c => {
+    c['bot list'].bots.find((b: any) => b.id === SAGGIO).name = 'Atlas'
+    Object.assign(itemDi(c, BOTS.sage, 6), { uid: 'demo-12' })
+  } })
+  assert.deepEqual(uidDi(scena(q).richieste), ['demo-12', 'demo-14', 'demo-15', SAGGIO + ':demo-12'].sort())
+})
+
+test('an item snoozed in Orca waits in the Guild only once its snooze is over, and its cat rests meanwhile', () => {
+  const fino = ORA + 5 * MINUTI, rinvia = (c: Record<string, any>) => { itemDi(c, BOTS.sage, 6).snoozedUntil = fino }
+  const prima = scena(quadroVero({ cli: rinvia }))
+  assert.ok(!uidDi(prima.richieste).includes(SAGGIO + ':demo-6'))
+  assert.deepEqual([prima.mandate, gattoDi(prima, SAGGIO).stato], [[], 'riposo'])
+  const dopo = scena(quadroVero({ cli: rinvia, adesso: fino + 1 }))
+  assert.ok(uidDi(dopo.richieste).includes(SAGGIO + ':demo-6'))
+  assert.equal(gattoDi(dopo, SAGGIO).stato, 'aspetta')
+})
+
+test('a choice that was sent leaves the requests of the Guild as it leaves the Queue, and after ten minutes it comes back', () => {
+  const chiave = SAGGIO + ':demo-6:ev-s6:0', inviate = { [chiave]: { o: 0, quando: ORA } }
+  const q = quadroVero({ inviate, adesso: ORA + MINUTI }), s = scena(q)
+  assert.deepEqual([uidDi(s.richieste), uidDi(s.mandate)], [inCoda(q).aspettano, inCoda(q).mandate])
+  assert.deepEqual(uidDi(s.mandate), [SAGGIO + ':demo-6'])
+  assert.deepEqual([s.mandate[0].mandata, s.mandate[0].ferma, s.mandate[0].inviate], [ORA, null, { 0: { scelte: [0], quando: ORA } }])
+  assert.equal(gattoDi(s, SAGGIO).stato, 'riposo')
+  assert.equal(s.conti.aspetta, scena(quadroVero()).conti.aspetta - 1)
+  const tardi = quadroVero({ inviate, adesso: ORA + 10 * MINUTI }), t = scena(tardi)
+  assert.deepEqual([uidDi(t.richieste), t.mandate], [inCoda(tardi).aspettano, []])
+  const r = t.richieste.find((x: any) => x.item?.uid === SAGGIO + ':demo-6')
+  assert.deepEqual([r.mandata, r.ferma, gattoDi(t, SAGGIO).stato], [null, ORA, 'aspetta'])
+})
+
+test('a bot whose only question was answered does not ask again as a stopped session, but a permission of it still does', () => {
+  const ferma = (c: Record<string, any>) => { for (const w of c['worktree ps --limit 300'].worktrees) if (w.bot === BOTS.sage.name) for (const a of w.agents) a.state = 'waiting' }
+  const inviate = { [SAGGIO + ':demo-6:ev-s6:0']: { o: 0, quando: ORA } }
+  const q = quadroVero({ cli: ferma, inviate }), s = scena(q), gatto = gattoDi(s, SAGGIO)
+  assert.equal(q.progetti.flatMap(p => p.agenti).find(a => a.bot && a.nome === 'Sage')?.stato, 'aspetta te')
+  assert.deepEqual([s.richieste.filter((r: any) => r.chiave === gatto.chiave), gatto.stato, gatto.anche], [[], 'riposo', false])
+  const extra = { agenti: [{ sessione: 'chat-sage', chiavi: ['orca_session_id:chat-sage'], domande: [{ tipo: 'permesso', id: 'p', titolo: 'Read?' }] }] }
+  const con = scena(q, { extra })
+  assert.deepEqual(con.richieste.filter((r: any) => r.chiave === gatto.chiave).map((r: any) => r.tipo), ['permesso'])
+  assert.equal(gattoDi(con, SAGGIO).stato, 'aspetta')
+  // Failing meanwhile: the answer that went out does not hide the error.
+  const rotto = structuredClone(q)
+  for (const p of rotto.progetti) for (const a of p.agenti) if (a.bot && a.nome === 'Sage') a.stato = 'errore'
+  assert.deepEqual(scena(rotto).richieste.filter((r: any) => r.chiave === gatto.chiave).map((r: any) => r.tipo), ['errore'])
+  // Snoozed instead of answered: the stopped session is a wait of its own, as in the Queue.
+  const rinviato = quadroVero({ cli: c => { ferma(c); itemDi(c, BOTS.sage, 6).snoozedUntil = ORA + MINUTI } })
+  assert.ok(rinviato.coda.fila.some(f => f.tipo === 'agente' && f.botId === SAGGIO))
+  assert.deepEqual(scena(rinviato).richieste.filter((r: any) => r.chiave === gatto.chiave).map((r: any) => r.tipo), ['attesa'])
+})
+
+test('a request says who gets the choice: the bot that asked, the one picked in Send choices to, or nobody', () => {
+  const q = quadroVero(), verso = (invioScelte: unknown) => scena({ ...q, invioScelte }).richieste.find((r: any) => r.item?.uid === SAGGIO + ':demo-6').verso
+  assert.equal(verso({ suo: true }), 'Sage')
+  assert.equal(verso({ bot: 'Atlas', id: ATLANTE }), 'Atlas')
+  assert.equal(verso(null), '')
+  assert.equal(verso(undefined), '')
+  // A picked bot that is gone: the worker says why when it refuses. Nothing is promised here.
+  assert.equal(verso({ manca: 'Quill' }), null)
+})
+
+test('Orca groups change the rooms and their order, never who is who, who sent whom or the cat somebody has', () => {
+  const senza = quadroVero(), chi = (s: any) => new Map<string, any>(s.gruppi.flatMap((g: any) => [g.capo, ...g.attori]).filter(Boolean).map((a: any) => [a.chiave, a]))
+  const gruppi = [{ id: 'z', nome: 'Zeta', bot: [SAGGIO, BOTS.bolt.id], colore: '#336699', icona: { emoji: '🎯' } }, { id: 'a', nome: 'Alpha', bot: [BOTS.echo.id] }]
+  const barra = { gruppi, righe: [{ gruppo: 'z' }, { gruppo: 'a' }], iniziali: 2, fissati: [] }
+  const con = quadroVero({ altro: { squadre: { barra: { barra }, lead: {}, gerarchia: null } } })
+  assert.deepEqual(con.team!.map(t => [t.nome, t.origine, t.lead]), [['Zeta', 'orca', SAGGIO], ['Alpha', 'orca', BOTS.echo.id]])
+  assert.notDeepEqual(con.bot.map(b => b.id), senza.bot.map(b => b.id))
+  const volti = assegna({}, [...chi(scena(senza)).keys()], { ora: ORA, q: senza })
+  const mio = { ...volti, 'bot:Bots/Sage': { p: 18, v: 3, visto: ORA, mio: true } }
+  assert.deepEqual(assegna(mio, [...chi(scena(con)).keys()], { ora: ORA, q: con }), assegna(mio, [...chi(scena(senza)).keys()], { ora: ORA, q: senza }))
+  const extra = { agenti: [...chi(scena(senza)).keys()].map((k, i) => ({ sessione: 's' + i, chiavi: [k], capo: null })) }
+  const a = chi(scena(senza, { volti: mio, extra })), b = chi(scena(con, { volti: mio, extra }))
+  assert.deepEqual([...b.keys()].sort(), [...a.keys()].sort())
+  for (const [k, x] of a) assert.deepEqual([b.get(k).personaggio, b.get(k).variante, b.get(k).capo, b.get(k).stato], [x.personaggio, x.variante, x.capo, x.stato], k)
+  // The rooms made out of one follow the sidebar, as in the classic Office; bots in no group stay in the room they had.
+  const stanze = (s: any) => s.gruppi.map((g: any) => g.nome).filter((n: string) => n.startsWith('Bots'))
+  const calmo = (q: Quadro) => ({ ...q, attese: [], bot: q.bot.map(x => ({ ...x, item: [], figli: [] })), progetti: q.progetti.map(p => ({ ...p, agenti: p.agenti.map(x => ({ ...x, stato: 'fermo' })) })) })
+  assert.deepEqual(stanze(scena(calmo(con))), ['Bots · Zeta', 'Bots · Alpha', 'Bots'])
+  assert.deepEqual(stanze(scena(calmo({ ...con, barra: undefined } as Quadro))), ['Bots', 'Bots · Alpha', 'Bots · Zeta'])
+  // A group renamed in Orca is another sign on the wall, not another cat.
+  gruppi[0].nome = 'Omega'
+  assert.deepEqual([...chi(scena(quadroVero({ altro: { squadre: { barra: { barra }, lead: {} } } }))).keys()].sort(), [...a.keys()].sort())
+})
+
+test('the details list the items Orca still counts as open, and say which are snoozed or already sent', () => {
+  const q = quadroVero({ inviate: { [ATLANTE + ':demo-12:ev-12:0']: { o: 0, quando: ORA } }, cli: c => {
+    itemDi(c, BOTS.atlas, 14).snoozedUntil = ORA + MINUTI
+    itemDi(c, BOTS.atlas, 16).status = 'waiting'
+    itemDi(c, BOTS.atlas, 5).status = 'canceled'
+    itemDi(c, BOTS.atlas, 4).status = 'done'
+  } })
+  const stati = Object.fromEntries(aperti(q, q.bot.find((b: Bot) => b.id === ATLANTE)).map((i: any) => [i.numero, i.stato]))
+  assert.deepEqual(stati, { 12: 'sent', 14: 'snoozed', 9: 'in_progress', 11: 'in_progress', 15: 'needs_you', 7: 'in_progress', 16: 'waiting' })
+  for (const l of ['en', 'zh-CN'] as const) for (const s of Object.values(stati)) assert.ok((TESTI[l].itemStati as any)[s as string], l + ' ' + s)
+})
+
+test('the Guild waits two minutes for the picture: the limit goes in the options of the request, not in its data', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const chieste: any[] = []
+  const g = Object.assign(Object.create(Gilda.prototype), { disegna() {}, api: { plugin: { request: async (...x: any[]) => { chieste.push(x); return null } } } })
+  await g.carica()
+  assert.deepEqual(chieste.sort((a, b) => a[0] < b[0] ? -1 : 1), [['gilda.extra', {}, { timeoutMs: 20000 }], ['regia.quadro', {}, { timeoutMs: 120000 }]])
+})
+
+test('several options: the first one sent moves the request among the sent ones, and the others still go', async t => {
+  pagina(t)
+  const { r, chieste, u, v } = trePezzi('moved', {}), vera = u.g.api.plugin.request
+  u.g.api.plugin.request = async (nome: string, x: any) => {
+    const esito = await vera(nome, x)
+    u.g.s = { richieste: [], mandate: [{ ...r, mandata: 1e9, inviate: { 0: { scelte: chieste.slice(), quando: 1e9 } } }] }
+    return esito
+  }
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  for (const i of [0, 1, 2]) await premi(v, 'o:' + i)
+  await premi(v, 'manda')
+  assert.deepEqual(chieste, [0, 1, 2])
+  assert.match(v.corpo.textContent, /^SentAa, Bb, Cc/)
+})
+
+test('before the click the Guild names who gets the choice, and says so when sending is off', t => {
+  pagina(t)
+  const aiuto = (verso: unknown, multi = false, lingua = 'en') => {
+    const r = quesito('to-' + verso + multi + lingua, { verso }), v = ufficio([r], {}).vista()
+    if (multi) r.quesiti[0].multi = true
+    v.mostra(r, lingua)
+    return v.corpo.querySelector('.gr-aiuto').textContent
+  }
+  assert.equal(aiuto('Atlas'), 'Clicking an option sends it to Atlas.')
+  assert.equal(aiuto('Atlas', true), 'Choose one or more. They go to Atlas.')
+  assert.equal(aiuto(''), 'Sending to bots is off: a click asks you first.')
+  assert.equal(aiuto(null), 'Clicking an option sends it.')
+  assert.match(aiuto('Atlas', false, 'zh-CN'), /发送给 Atlas/)
+})
+
+test('what was sent names the bot it went to, and one not picked up after ten minutes says so with nothing left to press but the chat', async t => {
+  pagina(t)
+  const r = quesito('to-other', { verso: 'Atlas' }), u = ufficio([r], { scelta: async () => ({ stato: 'inviata', o: 0 }) }), v = u.vista()
+  v.mostra(r, 'en')
+  t.mock.timers.tick(500)
+  await premi(v, 'o:0')
+  assert.match(v.corpo.textContent, /Atlas will pick it up shortly/)
+  const quando = Date.now(), inviate = { 0: { scelte: [0], quando } }
+  t.mock.timers.tick(5 * MINUTI)
+  v.mostra({ ...r, inviate, mandata: quando }, 'en')
+  assert.match(v.corpo.textContent, /Atlas will pick it up shortly/)
+  t.mock.timers.tick(7 * MINUTI)
+  v.mostra({ ...r, inviate, ferma: quando }, 'en')
+  assert.match(v.corpo.textContent, /Sent 12m ago, Atlas has not picked it up/)
+  assert.deepEqual([tasto(v, 'o:0'), tasto(v, 'o:1'), tasto(v, 'rifai')], [null, null, null])
+  assert.ok(tasto(v, 'chat'))
+  // Several options: what went out stays off, and the note is there too.
+  const m = trePezzi('stale', {}).r, w = ufficio([m], {}).vista()
+  w.mostra({ ...m, verso: 'Atlas', inviate: { 0: { scelte: [1], quando } }, ferma: quando }, 'en')
+  assert.match(w.corpo.textContent, /Sent 12m ago, Atlas has not picked it up/)
+  assert.deepEqual(spente(w), [1])
+})
+
+test('the board counts only what still waits: the one just sent stays in view, apart, until the next is asked for or the bot is done', t => {
+  pagina(t)
+  const a = quesito('board-a'), c = quesito('board-b'), radice = new Nodo('div')
+  const b = new Bacheca(radice as any, { rispondi() {}, apri() {}, scegli() {}, ritratto: async () => {} } as any) as any
+  const mandata = { ...a, mandata: Date.now(), inviate: { 0: { scelte: [0], quando: Date.now() } } }
+  const mostra = (richieste: any[], mandate: any[] = []) => b.mostra(richieste, { lingua: 'en', ora: Date.now(), mandate })
+  mostra([a, c])
+  assert.equal(b.titolo.textContent, '2 requests need you')
+  mostra([c], [mandata])
+  assert.equal(b.titolo.textContent, '1 agent needs you')
+  assert.equal(b.adesso(), mandata)
+  assert.match(b.risposta.corpo.textContent, /^SentWide/)
+  tasto(b, 'prossima').ascolta.click({})
+  assert.equal(b.adesso(), c)
+  // Moved on: the sent one does not come back by itself, and it is not among the pages.
+  mostra([c], [mandata])
+  assert.equal(b.adesso(), c)
+  mostra([], [mandata, { ...c, mandata: Date.now(), inviate: { 0: { scelte: [1], quando: Date.now() } } }])
+  assert.equal(b.titolo.textContent, 'Sent, waiting for the bot')
+  assert.ok(radice.contains(b.el))
+  mostra([], [mandata])
+  assert.equal(b.adesso(), null)
+  assert.ok(!radice.contains(b.el))
+  // Opened when everything was sent already: nothing waits, so there is no board.
+  mostra([], [mandata])
+  assert.ok(!radice.contains(b.el))
+  // Not picked up: it counts again.
+  mostra([{ ...a, ferma: 5, inviate: mandata.inviate }])
+  assert.equal(b.titolo.textContent, '1 agent needs you')
+})
+
+test('the CLI of the Guild never follows a variable that points Orca at a server, and asks for this computer', { skip: process.platform === 'win32' }, async t => {
+  const casa = await mkdtemp(join(tmpdir(), 'gilda-env-')), prima = { ...process.env }
+  t.after(async () => { for (const k of ['ORCA_ENVIRONMENT', 'ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING']) prima[k] === undefined ? delete process.env[k] : process.env[k] = prima[k]; await rm(casa, { recursive: true, force: true }) })
+  Object.assign(process.env, { ORCA_ENVIRONMENT: 'studio', ORCA_PAIRING_CODE: 'x', ORCA_REMOTE_PAIRING: 'y' })
+  const cli = join(casa, 'orca'), registro = join(casa, 'log')
+  await writeFile(cli, `#!/bin/sh
+echo "[$ORCA_ENVIRONMENT$ORCA_PAIRING_CODE$ORCA_REMOTE_PAIRING] $*" >> '${registro}'
+[ "$1 $2" = "agent list" ] && echo '${JSON.stringify({ ok: true, result: { agents: [chat] } })}' || echo '{"ok":true,"result":{}}'
+`, { mode: 0o755 })
+  const metodi: Record<string, (d?: Campi) => Promise<any>> = {}
+  avviaGilda({ panels: { handle: (k: string, f: any) => { metodi[k] = f } } } as any, { database: false, casa, eseguibile: async () => cli })
+  await metodi['gilda.extra']()
+  await metodi['gilda.invia']({ sessione: id, richiesta: 'env', testo: 'hello' })
+  const righe = (await readFile(registro, 'utf8')).trim().split('\n')
+  assert.ok(righe.some(r => r.includes('agent send')))
+  for (const r of righe) assert.match(r, /^\[\] .*--environment local --json$/)
 })

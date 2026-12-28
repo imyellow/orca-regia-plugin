@@ -3,7 +3,7 @@
 import { Teatro, ritratto } from './teatro.js'
 import { Bacheca } from './bacheca.js'
 import { Libro } from './libro.js'
-import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, pulito } from './dati.js'
+import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, aperti } from './dati.js'
 import { NOMI_SCENE } from './palco.js'
 import { testo } from './testi.js'
 
@@ -92,7 +92,7 @@ export class Gilda {
     if (this.leggo) return void (this.ancora = true)
     this.leggo = true
     try {
-      const [q] = await Promise.all([this.api.plugin.request('regia.quadro', { timeoutMs: 120000 }), this.caricaExtra()])
+      const [q] = await Promise.all([this.api.plugin.request('regia.quadro', {}, { timeoutMs: 120000 }), this.caricaExtra()])
       if (q && Array.isArray(q.progetti)) this.q = q
       this.guasto = ''
     } catch (err) {
@@ -105,7 +105,7 @@ export class Gilda {
   }
   async caricaExtra() {
     try {
-      const x = await this.api.plugin.request('gilda.extra', { timeoutMs: 20000 })
+      const x = await this.api.plugin.request('gilda.extra', {}, { timeoutMs: 20000 })
       if (Array.isArray(x?.agenti) && Number.isFinite(x.quando) && (!this.extra || x.quando >= this.extra.quando)) this.extra = x
     } catch { /* Un guasto passeggero non cancella l'ultima lettura. */ }
     const x = this.extra
@@ -146,7 +146,7 @@ export class Gilda {
     this.s = { ...s, conti: vista.conti, nascosti: vista.nascosti }
     this.attori = new Map(s.gruppi.flatMap((g) => [g.capo, ...g.attori].filter(Boolean).map((a) => [a.chiave, Object.assign(a, { dove: g.nome })])))
     this.intesta()
-    this.bacheca.mostra(s.richieste, { lingua: this.lingua, ora, attori: this.attori })
+    this.bacheca.mostra(s.richieste, { lingua: this.lingua, ora, attori: this.attori, mandate: s.mandate })
     const fermo = this.calmo.matches || Boolean(this.q.fermo)
     this.radice.classList.toggle('g-ferma', fermo)
     this.radice.classList.toggle('g-folla', s.conti.aspetta > 4)
@@ -158,7 +158,7 @@ export class Gilda {
     const t = this.teatro
     t.fermo = fermo; t.filtro = this.filtro || null; t.scenaScelta = this.scenaScelta
     // Con qualcosa da decidere la bacheca occupa la cima: si accorcia la parete, e i gatti restano in vista.
-    t.basso = s.richieste.length > 0
+    t.basso = s.richieste.length > 0 || Boolean(this.bacheca.tenuta)
     t.mostra(vista.gruppi.map((g) => this.conPiccoli(g)), this.attori)
     this.recapita(t)
     if (this.aperto) { const a = this.attori.get(this.aperto); if (a) this.libro.aggiorna(a, this.contorno(a)); else this.libro.chiudi() }
@@ -266,10 +266,10 @@ export class Gilda {
     const q = this.q, b = a.botId ? q.bot.find((x) => x.id === a.botId) : null
     const sotto = [...this.attori.values()].filter((x) => x.capo === a.chiave)
     return {
-      lingua: this.lingua, ora: Date.now(), dove: a.dove, richieste: this.s.richieste.filter((r) => r.chiave === a.chiave),
+      lingua: this.lingua, ora: Date.now(), dove: a.dove, richieste: this.richieste().filter((r) => r.chiave === a.chiave),
       sub: a.aiutanti.filter((x) => x.stato === 'lavoro').map((x) => ({ cosa: x.nome, modello: x.modello, da: x.da })),
       avviati: sotto.map((x) => ({ nome: x.nome, stato: x.stato, modello: x.modello, da: x.da, chiave: x.chiave, apri: x.apri })),
-      item: (b?.item || []).filter((i) => !['done', 'cancelled'].includes(i.stato)).map((i) => ({ numero: i.numero, titolo: pulito(i.titolo, 120), stato: i.stato })),
+      item: aperti(q, b),
       automazioni: (b?.automazioni || (q.automazioni || []).filter((x) => a.botId && x.botId === a.botId)).map((x) => ({ nome: x.nome, regola: x.regola, attiva: x.attiva, prossima: x.prossima }))
     }
   }
@@ -294,9 +294,11 @@ export class Gilda {
     if (!r?.aperto) this.avviso(r?.motivo || this.T.nonApre)
     else if (r.motivo) this.avviso(r.motivo)
   }
+  /** What waits on the person, then the items already answered that the bot has not updated yet: those can still be looked at. */
+  richieste() { return [...this.s.richieste, ...(this.s.mandate || [])] }
   async copia(testo) { try { await entro(navigator.clipboard.writeText(testo), 900); return true } catch { return false } }
   async rispondi({ richiesta: r, q = 0, scelte = [], testo: scritto = '', copia, giro, conferma }) {
-    if (!this.s.richieste.includes(r)) return { stato: 'errore', motivo: this.T.risposta.sparita }
+    if (!this.richieste().includes(r)) return { stato: 'errore', motivo: this.T.risposta.sparita }
     const risposta = scritto || scelte.map((o) => testoRisposta(r, q, o)).filter(Boolean).join('\n')
     if (copia) { const ok = await this.copia(risposta); await this.apri(r.apri); return ok ? { stato: 'copiata' } : { stato: 'errore', motivo: this.T.nonCopia } }
     if (r.modo === 'messaggio') {
@@ -310,7 +312,8 @@ export class Gilda {
     let partite = 0
     const fatte = []
     for (const o of scelte) {
-      const ora = this.s.richieste.find(x => x.id === r.id)
+      // The first of several options moves the request among the sent ones: the others still go.
+      const ora = this.richieste().find(x => x.id === r.id)
       if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid ||
         JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita, fatte }
       let x

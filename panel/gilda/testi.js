@@ -39,19 +39,21 @@ export const TESTI = {
       nuova: (chi) => `${chi} needs you`,
       prima: 'Previous request', dopo: 'Next request', posto: (i, n) => `${i} / ${n}`,
       riduci: 'Collapse', apri: 'Expand', dettagli: 'Show details',
-      attende: (d) => `waiting ${d}`
+      attende: (d) => `waiting ${d}`, mandata: 'Sent, waiting for the bot'
     },
     risposta: {
       passo: (i, n) => `Question ${i} of ${n}`, passoPrima: 'Previous question', passoDopo: 'Next question', risposto: 'answered',
       tutto: 'Show all', meno: 'Show less',
       consigliata: 'Recommended', opzioni: 'Options',
-      unClic: 'Clicking an option sends it.', piu: 'Choose one or more.',
+      unClic: (a) => (a ? `Clicking an option sends it to ${a}.` : a === '' ? 'Sending to bots is off: a click asks you first.' : 'Clicking an option sends it.'),
+      piu: 'Choose one or more.', piuVerso: (a) => (a ? `Choose one or more. They go to ${a}.` : 'Choose one or more.'),
       manda: 'Send reply', mandaN: (n) => (n ? `Send ${molti(n, 'choice', 'choices')}` : 'Choose an option'),
       scrivi: 'Your reply', segnaposto: (chi) => `Reply to ${chi}`, tasti: 'or press ⌘ Enter', tastiCtrl: 'or press Ctrl Enter',
       soloLi: 'Orca only takes this answer in the original chat.', soloLiTesto: 'This one can only be answered in its chat.', soloLiErrore: 'Open the chat to see what went wrong.',
       senzaChat: 'Its chat cannot be opened from here. Look for it in Orca.',
       apriRispondi: 'Open chat to answer', apri: 'Open chat',
       invio: 'Sending…', inviata: 'Sent', inviataDice: (chi) => `${chi} will pick it up shortly.`,
+      nonPresa: (d, chi) => `Sent ${d} ago, ${chi} has not picked it up. Look in its chat.`,
       ancora: 'Still waiting after your answer?', rifai: 'Answer again', prossima: 'Next request',
       gia: 'Already answered', giaDice: 'This went out before. Your new answer was not sent.',
       copiata: 'Copied. Paste it into the chat.',
@@ -76,7 +78,7 @@ export const TESTI = {
     sforzi: { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Max' },
     prStati: { open: 'Open', closed: 'Closed', merged: 'Merged', draft: 'Draft' },
     prControlli: { success: 'Checks passed', passing: 'Checks passed', passed: 'Checks passed', failure: 'Checks failed', failing: 'Checks failed', failed: 'Checks failed', pending: 'Checks running', running: 'Checks running' },
-    itemStati: { needs_you: 'Needs you', in_progress: 'In progress', planned: 'Planned', blocked: 'Blocked', snoozed: 'Snoozed' },
+    itemStati: { needs_you: 'Needs you', in_progress: 'In progress', planned: 'Planned', waiting: 'Waiting', sent: 'Sent', blocked: 'Blocked', snoozed: 'Snoozed' },
     figliStati: { lavoro: 'Working', aspetta: 'Waiting', finito: 'Done', errore: 'Error', fermo: 'Idle', riposo: 'Resting' }
   },
   'zh-CN': {
@@ -104,19 +106,21 @@ export const TESTI = {
       nuova: (chi) => `${chi} 等你处理`,
       prima: '上一个请求', dopo: '下一个请求', posto: (i, n) => `${i} / ${n}`,
       riduci: '收起', apri: '展开', dettagli: '查看详情',
-      attende: (d) => `已等 ${d}`
+      attende: (d) => `已等 ${d}`, mandata: '已发送，等待 Bot 处理'
     },
     risposta: {
       passo: (i, n) => `第 ${i} 题，共 ${n} 题`, passoPrima: '上一题', passoDopo: '下一题', risposto: '已回答',
       tutto: '显示全文', meno: '收起全文',
       consigliata: '推荐', opzioni: '选项',
-      unClic: '点击选项即发送。', piu: '可以选择多项。',
+      unClic: (a) => (a ? `点击选项即发送给 ${a}。` : a === '' ? '还没有开启向 Bot 发送：点击后会先询问你。' : '点击选项即发送。'),
+      piu: '可以选择多项。', piuVerso: (a) => (a ? `可以选择多项，会发送给 ${a}。` : '可以选择多项。'),
       manda: '发送回复', mandaN: (n) => (n ? `发送 ${n} 项选择` : '请先选择'),
       scrivi: '你的回复', segnaposto: (chi) => `回复 ${chi}`, tasti: '或按 ⌘ Enter', tastiCtrl: '或按 Ctrl Enter',
       soloLi: 'Orca 只允许在原聊天中回答这个问题。', soloLiTesto: '这个请求只能在它的聊天中回复。', soloLiErrore: '打开聊天查看出错原因。',
       senzaChat: '无法从这里打开它的聊天，请在 Orca 中查找。',
       apriRispondi: '打开聊天回答', apri: '打开聊天',
       invio: '正在发送…', inviata: '已发送', inviataDice: (chi) => `${chi} 很快就会收到。`,
+      nonPresa: (d, chi) => `${d}前已发送，${chi} 还没有处理。请查看它的聊天。`,
       ancora: '回答后它还在等？', rifai: '重新回答', prossima: '下一个请求',
       gia: '之前已经回答过', giaDice: '这是之前发送的内容，你这次的回答没有发送。',
       copiata: '已复制，请粘贴到聊天中。',
@@ -141,7 +145,7 @@ export const TESTI = {
     sforzi: { minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' },
     prStati: { open: '开启', closed: '已关闭', merged: '已合并', draft: '草稿' },
     prControlli: { success: '检查通过', passing: '检查通过', passed: '检查通过', failure: '检查未通过', failing: '检查未通过', failed: '检查未通过', pending: '检查进行中', running: '检查进行中' },
-    itemStati: { needs_you: '等你处理', in_progress: '进行中', planned: '已计划', blocked: '受阻', snoozed: '已暂缓' },
+    itemStati: { needs_you: '等你处理', in_progress: '进行中', planned: '已计划', waiting: '等待中', sent: '已发送', blocked: '受阻', snoozed: '已推迟' },
     figliStati: { lavoro: '工作中', aspetta: '等待中', finito: '已完成', errore: '出错', fermo: '空闲', riposo: '休息中' }
   }
 }

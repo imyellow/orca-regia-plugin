@@ -216,6 +216,7 @@ export class Risposta {
       if (resto.length === 2 && resto[1].startsWith(resto[0].replace(/…$/, ''))) resto.shift()
       this.contesto.mostra(resto.join('\n'), T, b.aperto)
     }
+    this.presa = numero(r.ferma) === null ? '' : T.nonPresa(t.durata(this.ora - r.ferma), corto(r.verso || r.chi))
     const firma = this.impronta(), quale = JSON.stringify([chiaveBozza(r), b.firma, qi, this.sparita]), altra = this.quale !== quale
     // La domanda sotto il puntatore è cambiata: il secondo clic di un doppio clic non deve rispondere a quella nuova.
     // The same when it has just appeared, or come back: the click was meant for what was there before.
@@ -230,11 +231,11 @@ export class Risposta {
     } else if (this.area && this.area !== document.activeElement && this.area.value !== (b.testi.get(qi) || '')) this.area.value = b.testi.get(qi) || ''
     this.segna()
   }
-  tardi(e) { return risposta(e) && this.ora - e.quando > 60000 }
+  tardi(e) { return risposta(e) && numero(this.r.mandata) === null && this.ora - e.quando > 60000 }
   /** Tutto quello che, cambiando, fa rifare i comandi. Quello che si scrive e si spunta non c'è. */
   impronta() {
     const { b, r } = this
-    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, Boolean(r.apri), b.passo, r.quesiti, r.inviate, [...b.fatte].map(([i, s]) => [i, ...s]), this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
+    return JSON.stringify([r.id, r.modo, r.tipo, r.chi, r.verso, this.presa, Boolean(r.apri), b.passo, r.quesiti, r.inviate, [...b.fatte].map(([i, s]) => [i, ...s]), this.lingua, this.sparita, this.tardi(b.esiti.get(b.passo)), Boolean(this.prossima()), [...b.esiti].map(([i, x]) => [i, x.stato, x.motivo, x.attivo])])
   }
   /** Si ricomincia a scrivere: la nota dell'invio di prima se ne va, senza rifare la casella (chi scrive in cinese sta componendo). */
   dimentica(qi) {
@@ -281,8 +282,8 @@ export class Risposta {
     if (risposta(e) && !this.libera) {
       const poi = finita(b, r) && this.prossima(), gia = e.stato === 'gia'
       // An option is taken once: the worker would not send another one, so only a text can be answered again.
-      const ancora = !tardi && !gia ? null : r.modo === 'messaggio' ? el('button', { class: 'g-tasto piano', 'data-k': 'rifai', onclick: () => { b.giro++; b.esiti.delete(qi); avvisa(b) } }, T.rifai) : this.tastoChat(false)
-      return [el('div', { class: 'gr-inviata' }, spunta(), el('div', {}, el('b', {}, gia ? T.gia : T.inviata), e.detto ? el('q', {}, e.detto) : null, el('span', {}, gia ? T.giaDice : tardi ? T.ancora : T.inviataDice(r.chi)))),
+      const ancora = !tardi && !gia && !this.presa ? null : r.modo === 'messaggio' ? el('button', { class: 'g-tasto piano', 'data-k': 'rifai', onclick: () => { b.giro++; b.esiti.delete(qi); avvisa(b) } }, T.rifai) : this.tastoChat(false)
+      return [el('div', { class: 'gr-inviata' }, spunta(), el('div', {}, el('b', {}, gia ? T.gia : T.inviata), e.detto ? el('q', {}, e.detto) : null, el('span', {}, gia ? T.giaDice : this.presa || (tardi ? T.ancora : T.inviataDice(r.verso || r.chi))))),
         poi || ancora ? el('div', { class: 'gr-azioni' }, poi ? el('button', { class: 'g-tasto', 'data-k': 'prossima', onclick: poi }, T.prossima) : null, ancora) : null].filter(Boolean)
     }
     const pezzi = [], forse = e?.stato === 'forse', chiusa = r.modo === 'apri' || (r.modo === 'scelta' && !opzioni.length)
@@ -301,7 +302,7 @@ export class Risposta {
         onclick: () => pagina === this.pagina && (q.multi ? this.tocca(qi, i) : this.clic(qi, { scelte: [i], testo: '' }))
       }, el('i', { class: 'gr-gemma', 'aria-hidden': 'true' }), this.scritta(o, q.consigliata === i)))))
       const fuori = q.multi ? mandate(b, r, qi) : []
-      if (fuori.length) pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata + ': ' + etichette(q, fuori)))
+      if (fuori.length) pezzi.push(el('div', { class: 'gr-nota bene' }, spunta(), T.inviata + ': ' + etichette(q, fuori)), this.presa && el('div', { class: 'gr-nota' }, this.presa))
     } else pezzi.push(this.casella(qi, forse, invio))
     if (forse) return [...pezzi, ...this.dubbio(q, qi, e)]
     if (e?.stato === 'errore') pezzi.push(el('div', { class: 'gr-nota errore' }, el('span', {}, el('b', {}, T.errore), ' ', this.inDubbio(q, e), ' ', e.motivo || T.senzaMotivo), el('button', { class: 'g-filo', 'data-k': 'riprova', onclick: () => pagina === this.pagina && this.clic(qi, e.carico) }, T.riprova)))
@@ -310,7 +311,7 @@ export class Risposta {
     const scrive = r.modo === 'messaggio', multi = r.modo === 'scelta' && q.multi
     pezzi.push(el('div', { class: 'gr-azioni' },
       scrive || multi ? el('button', { class: 'g-tasto gr-manda', 'data-k': 'manda', 'data-multi': multi ? '' : null, 'aria-disabled': invio ? 'true' : 'false', onclick: () => pagina === this.pagina && (multi ? this.spedisciScelte(qi) : this.spedisciTesto(qi)) }, invio ? T.invio : this.libera ? t.libro.manda : T.manda) : null,
-      el('span', { class: 'gr-aiuto' }, invio && !scrive && !multi ? T.invio : scrive ? (MAC ? T.tasti : T.tastiCtrl) : multi ? T.piu : T.unClic),
+      el('span', { class: 'gr-aiuto' }, invio && !scrive && !multi ? T.invio : scrive ? (MAC ? T.tasti : T.tastiCtrl) : multi ? T.piuVerso(corto(r.verso)) : T.unClic(typeof r.verso === 'string' ? corto(r.verso) : null)),
       this.libera ? null : this.tastoChat(false)))
     return pezzi
   }
@@ -405,7 +406,7 @@ export class Risposta {
 export class Bacheca {
   /** `radice`: dove sta. `azioni`: quello che i tasti fanno (rispondi, apri, scegli, ritratto, attivaInvio). */
   constructor(radice, azioni) {
-    Object.assign(this, { radice, azioni, richieste: [], id: null, visti: new Set(), ridotta: false })
+    Object.assign(this, { radice, azioni, richieste: [], tenuta: null, id: null, visti: new Set(), ridotta: false })
     const vai = (d) => () => this.vai(this.posto() + d)
     this.titolo = el('b', { class: 'gb-titolo' })
     this.breve = el('span', { class: 'gb-breve' })
@@ -428,7 +429,8 @@ export class Bacheca {
     this.el = el('section', { class: 'g-bacheca' }, el('div', { class: 'gb' }, el('div', { class: 'gb-nastro' }, this.capo, this.pagine, this.piega), this.foglio, this.voce))
   }
   posto() { return this.richieste.findIndex((r) => r.id === this.id) }
-  adesso() { return this.richieste[this.posto()] || this.orfana || null }
+  /** `tenuta`: the request on show whose choices have all just gone out. It counts no more, but it stays until one asks for the next. */
+  adesso() { return this.richieste[this.posto()] || this.tenuta || this.orfana || null }
   /** La prossima ancora da rispondere, girando. -1: nessuna. */
   seguente() {
     const n = this.richieste.length, i = this.posto()
@@ -439,26 +441,29 @@ export class Bacheca {
     const n = this.richieste.length
     if (!n) return
     const r = this.richieste[(i + n) % n]
-    this.orfana = null
+    this.orfana = this.tenuta = null
     this.id = r.id
     this.disegna()
   }
   riduci(si) { this.ridotta = si; this.disegna() }
 
-  /** `richieste`: quelle di scena(). `stato`: `{ lingua, ora, attori }` (attori: elenco, o Map per chiave; serve per il ritratto). */
+  /** `richieste` e `stato.mandate`: quelle di scena(). `stato`: `{ lingua, ora, attori, mandate }` (attori: elenco, o Map per chiave; serve per il ritratto). */
   mostra(richieste, stato = {}) {
     const prima = this.adesso(), posto = Math.max(0, this.posto())
     this.richieste = lista(richieste).filter((r) => r && typeof r.id === 'string')
     this.stato = stato
     const vivi = new Set(this.richieste.map((r) => r.id))
-    if (prima && !vivi.has(prima.id)) {
+    const mandate = lista(stato.mandate)
+    this.tenuta = (prima && !vivi.has(prima.id) && mandate.find((r) => r.id === prima.id)) || null
+    if (this.tenuta) this.orfana = null
+    else if (prima && !vivi.has(prima.id)) {
       // Se ne va mentre ci stavi scrivendo: il testo non si butta via da solo.
       const b = bozze.get(chiaveBozza(prima)), scritto = b && [...b.testi.values()].some(frase) && !inCorso(b)
       this.orfana = scritto ? prima : null
       if (!scritto) this.id = null
     } else if (this.id && vivi.has(this.id)) this.orfana = null
-    if (!this.orfana && !vivi.has(this.id)) this.id = this.richieste[Math.min(posto, this.richieste.length - 1)]?.id ?? null
-    conserva(this.richieste, this.orfana, stato.ora ?? Date.now())
+    if (!this.orfana && !this.tenuta && !vivi.has(this.id)) this.id = this.richieste[Math.min(posto, this.richieste.length - 1)]?.id ?? null
+    conserva([...this.richieste, ...mandate], this.orfana, stato.ora ?? Date.now())
     const nuove = this.richieste.filter((r) => !this.visti.has(r.id))
     this.visti = vivi
     if (nuove.length) {
@@ -475,11 +480,11 @@ export class Bacheca {
     const etichetta = (b, s) => { if (b.title !== s) { b.title = s; b.setAttribute('aria-label', s) } }
     this.el.setAttribute('aria-label', B.nome); this.el.lang = lingua || 'en'
     this.el.classList.toggle('ridotta', this.ridotta)
-    scrivi(this.titolo, n ? B.titolo(n) : B.nome)
+    scrivi(this.titolo, n ? B.titolo(n) : this.tenuta ? B.mandata : B.nome)
     scrivi(this.breve, this.ridotta ? [r.chi, frase(lista(r.quesiti)[0]?.testo) || frase(r.titolo)].filter(Boolean).join(': ') : '')
     this.capo.setAttribute('aria-expanded', String(!this.ridotta))
     etichetta(this.piega, this.ridotta ? B.apri : B.riduci); etichetta(this.meno, B.prima); etichetta(this.piu, B.dopo)
-    this.pagine.hidden = this.ridotta || n + (this.orfana ? 1 : 0) < 2
+    this.pagine.hidden = this.ridotta || n + (this.orfana || this.tenuta ? 1 : 0) < 2
     scrivi(this.conta, B.posto(i < 0 ? '–' : i + 1, n))
     this.foglio.hidden = this.ridotta
     if (this.ridotta) { this.risposta.stacca(); return }
@@ -492,7 +497,7 @@ export class Bacheca {
     this.foglio.classList.toggle('errore', r.tipo === 'errore')
     scrivi(this.tipo, t.tipi[r.tipo] || ''); scrivi(this.dove, r.dove || ''); this.dove.title = r.dove || ''
     const da = numero(r.da)
-    scrivi(this.attesa, da === null ? '' : r.tipo === 'errore' ? t.fa(Math.max(0, ora - da)) : B.attende(t.durata(ora - da)))
+    scrivi(this.attesa, da === null || r === this.tenuta ? '' : r.tipo === 'errore' ? t.fa(Math.max(0, ora - da)) : B.attende(t.durata(ora - da)))
     this.risposta.mostra(r, lingua, { ora, sparita: r === this.orfana, scarta: () => { bozze.delete(chiaveBozza(r)); this.orfana = null; this.id = this.richieste[0]?.id ?? null; this.disegna() } })
   }
 }

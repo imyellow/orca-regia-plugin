@@ -98,15 +98,49 @@ function bersaglio(a, b) {
   return percorso || terminale ? { percorso, terminale, ...(server && { server }) } : null
 }
 
-function insieme(a, b, sub) {
+function insieme(a, b, sub, coda) {
   if (a.statoVecchio || a.esce || a.stato === 'errore') return false
   const lavora = b && !b.inPausa && (
     b.sessione?.stato === 'al lavoro' ||
     lista(b.worker).some((w) => lista(w?.agenti).some((g) => g?.stato === 'al lavoro')) ||
     lista(b.item).some((i) => lista(i?.consegne).some((c) => c?.stato === 'working'))
   )
-  return Boolean((lavora && lista(b.item).some((i) => i?.stato === 'needs_you')) ||
+  return Boolean((lavora && lista(b.item).some(coda.aspetta)) ||
     (a.stato === 'aspetta te' && (lavora || sub)))
+}
+
+/**
+ * The items of the bots as the Queue has them (`coda`, src/norma.ts): the key a choice needs, the item's row, whether Orca
+ * snoozed it, and when every choice on it went out. The queue row says whose item it is by the bot's id: two bots can
+ * have one name. `aspetta`: it still waits on the person, neither snoozed nor sent; sent, and not picked up in ten minutes,
+ * it waits again.
+ */
+function leggiCoda(q) {
+  const c = q?.coda, ora = numero(q?.quando), noti = new Map(), file = new Map(), voci = new Map()
+  for (const f of lista(c?.fila)) if (f?.tipo === 'item') file.set(stringa(f.botId) + '\n' + stringa(f.uid), f.uid)
+  for (const v of [...lista(c?.voci), ...lista(c?.altre)]) if (record(v)) voci.set(v.uid, v)
+  for (const b of lista(q?.bot).filter(record)) for (const i of lista(b.item).filter(record)) {
+    const suo = stringa(b.id), breve = stringa(i.uid), intero = suo + ':' + breve
+    const riga = file.get(suo + '\n' + intero) ?? file.get(suo + '\n' + breve)
+    const voce = voci.get(riga) ?? (riga === undefined && [intero, breve].map(k => voci.get(k)).find(v => v?.bot === b.nome)) ?? null
+    const inviata = numero(voce?.inviata?.quando)
+    noti.set(i, {
+      uid: riga ?? (voce?.uid || (c?.diTutti ? intero : breve)), voce: voce || null,
+      rinviato: ora !== null && numero(i.rinviataA) !== null && i.rinviataA > ora,
+      mandata: inviata !== null && !voce.inviata.fermo ? inviata : null, ferma: inviata !== null && voce.inviata.fermo ? inviata : null
+    })
+  }
+  const di = i => noti.get(i) || { uid: stringa(i?.uid), voce: null, rinviato: false, mandata: null, ferma: null }
+  return { di, aspetta: i => { const n = di(i); return i?.stato === 'needs_you' && !n.rinviato && n.mandata === null } }
+}
+
+/** The items of a bot Orca still counts as open (it writes `canceled`; the other spellings as in src/norma.ts), as the details list them. */
+export function aperti(q, b) {
+  const coda = leggiCoda(q)
+  return lista(b?.item).filter(i => record(i) && !['done', 'closed', 'canceled', 'cancelled'].includes(i.stato)).map(i => {
+    const n = coda.di(i)
+    return { numero: numero(i.numero), titolo: pulito(i.titolo, 120), stato: n.rinviato ? 'snoozed' : n.mandata !== null && i.stato === 'needs_you' ? 'sent' : i.stato }
+  })
 }
 
 function hash(s) {
@@ -251,7 +285,7 @@ export function continuita(prima = new Map(), q, extra) {
   return ora
 }
 
-function attore(a, b, chiave, ora, e, volto, quando, attesaDa) {
+function attore(a, b, chiave, ora, e, volto, quando, attesaDa, coda) {
   const botId = stringa(b?.id) || null, impronta = stringa(b?.fotoSua?.impronta), emoji = stringa(b?.emoji)
   const nome = stringa(a.nome), server = stringa(a.server) || stringa(b?.server?.nome)
   const sub = a.vecchio == null && !a.statoVecchio && Number.isInteger(a.subAttivi) && a.subAttivi > 0 ? a.subAttivi : 0
@@ -260,12 +294,12 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa) {
   const termine = turno?.esito === 'corso' ? numero(ora) : fine
   const durata = termine !== null && inizio !== null && termine >= inizio ? termine - inizio : null
   const seme = hash(chiave), voltoOk = voltoValido(volto)
-  const anche = insieme(a, b, sub)
+  const anche = insieme(a, b, sub, coda)
   let stato = anche ? 'aspetta' : stati.get(a.stato) || 'riposo'
   if (e?.nonLetto && turno?.esito === 'riuscito' && ['riposo', 'finito'].includes(stato)) stato = 'finito'
   if (e?.nonLetto && turno?.esito === 'fallito') stato = 'errore'
   if (lista(e?.domande).some(d => ['domanda', 'permesso', 'piano'].includes(d?.tipo)) ||
-    lista(b?.item).some(i => i?.stato === 'needs_you')) stato = 'aspetta'
+    lista(b?.item).some(coda.aspetta)) stato = 'aspetta'
   const domanda = pulito(a.domanda, 600), testo = pulito(a.dettaglio, 600)
   // L'inizio dell'attesa deve essere lo stesso anche se le due viste disegnano il quadro in momenti diversi.
   const riferimento = stato === 'aspetta' ? numero(quando) ?? ora : ora
@@ -301,7 +335,7 @@ function perTeam(p, team) {
     }
   }
   if (gruppi.size < 2) return [p]
-  const stanze = Array.from(gruppi, ([t, attori]) => ({ nome: p.nome + ' · ' + stringa(t.nome), attori }))
+  const stanze = Array.from(gruppi, ([t, attori]) => ({ nome: p.nome + ' · ' + stringa(t.nome), da: p.nome, posto: team.indexOf(t), attori }))
   const schede = p.schede.filter((s) => !assegnati.has(stringa(s).toLowerCase()))
   if (altri.length || schede.length) stanze.push({ nome: p.nome, schede, attori: altri })
   return stanze
@@ -309,7 +343,7 @@ function perTeam(p, team) {
 
 export function scena(q, opzioni = {}) {
   const ora = opzioni?.ora ?? q?.quando ?? opzioni?.extra?.quando
-  const trova = indiceExtra(opzioni?.extra)
+  const trova = indiceExtra(opzioni?.extra), coda = leggiCoda(q)
   const bot = new Map(lista(q?.bot).filter((b) => stringa(b?.nome)).map((b) => [b.nome.toLowerCase(), b]))
   const team = lista(q?.team).filter(record)
   const scelti = new Map(), vuote = [], stanze = [], stimati = new Set()
@@ -319,7 +353,7 @@ export function scena(q, opzioni = {}) {
     const attori = lista(p.agenti).filter(record).map((a) => {
       const noto = opzioni?.memoria?.get(chiaveAttore(a, nome)), chiave = noto?.chiave ?? chiaveAttore(a, nome)
       const b = a.bot && bot.get(stringa(a.nome).toLowerCase())
-      const nuovo = attore(a, b, chiave, ora, trova(a, b), opzioni?.volti?.[chiave], q.quando, noto?.da)
+      const nuovo = attore(a, b, chiave, ora, trova(a, b), opzioni?.volti?.[chiave], q.quando, noto?.da, coda)
       if (stimato(a)) stimati.add(nuovo)
       const prima = scelti.get(chiave)
       if (!prima || ordine.indexOf(nuovo.stato) < ordine.indexOf(prima.stato)) scelti.set(chiave, nuovo)
@@ -335,13 +369,14 @@ export function scena(q, opzioni = {}) {
     }
   }
   const copie = new Map()
-  const progettiVisibili = stanze.map(({ nome, attori }) => {
+  const progettiVisibili = stanze.map(({ nome, attori, da, posto }) => {
     const n = copie.get(nome) || 0
     copie.set(nome, n + 1)
     attori.sort((a, b) => confronta(a.chiave, b.chiave))
-    return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot) }
+    return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot), ...(da !== undefined && { da, posto }) }
   })
-  const richieste = daFare(q, progettiVisibili, opzioni?.extra, stimati)
+  const tutte = daFare(q, progettiVisibili, opzioni?.extra, stimati, coda)
+  const richieste = tutte.filter(r => r.mandata === null), mandate = tutte.filter(r => r.mandata !== null)
   for (const r of richieste.slice().reverse()) {
     const a = scelti.get(r.chiave)
     if (a) a.domandaBreve = r.breve
@@ -356,8 +391,10 @@ export function scena(q, opzioni = {}) {
   for (const a of scelti.values()) conti[a.stato]++
   const attivo = a => sveglio(a) || a.attivita === 'veglia' || a.aiutanti.some(x => x.stato === 'lavoro')
   const posto = g => (g.capo && attivo(g.capo)) || g.attori.some(attivo) ? (g.capo ? 0 : 1) : 2
-  gruppi.sort((a, b) => posto(a) - posto(b) || confronta(a.nome, b.nome) || confronta(a.id, b.id))
-  return { gruppi, vuote, conti, richieste }
+  // With Orca's groups the rooms made out of one («Bots · <group>») follow the sidebar, as in the classic Office.
+  const barra = record(q?.barra) ? (a, b) => confronta(a.da ?? a.nome, b.da ?? b.nome) || confronta(a.posto ?? Infinity, b.posto ?? Infinity) : () => 0
+  gruppi.sort((a, b) => posto(a) - posto(b) || barra(a, b) || confronta(a.nome, b.nome) || confronta(a.id, b.id))
+  return { gruppi, vuote, conti, richieste, mandate }
 }
 
 /**
@@ -433,10 +470,12 @@ function inviate(q, uid, evento, qs) {
 
 // Specific requests take precedence over the matching summary or plain
 // waiting state. Two different questions for one person remain distinct.
-function daFare(q, gruppi, extra, stimati) {
+// An item with all its choices sent is in the list too, with `mandata`: it does not wait on the person, but it can be shown.
+function daFare(q, gruppi, extra, stimati, coda) {
   const attori = gruppi.flatMap(g => g.attori)
   const dove = new Map(gruppi.flatMap(g => g.attori.map(a => [a, g.nome])))
-  const viste = new Map(), coperti = new Set(), eventi = new Set(), sessioni = new Set()
+  const viste = new Map(), coperti = new Set(), chiedono = new Set(), eventi = new Set(), sessioni = new Set()
+  const versoBot = b => q?.invioScelte?.suo ? b.nome : q?.invioScelte?.manca ? null : stringa(q?.invioScelte?.bot)
   const aggiungi = (a, x) => {
     if (viste.has(x.id)) return
     const sessione = x.sessione || a?.sessione || null
@@ -448,27 +487,30 @@ function daFare(q, gruppi, extra, stimati) {
       id: x.id, tipo: x.tipo, chiave: a?.chiave ?? null, chi: x.chi || a?.nome || '', dove: x.dove || dove.get(a) || '',
       titolo, breve, contesto: stringa(x.contesto),
       quesiti: x.quesiti || [], da: numero(x.da) ?? a?.da ?? null, modo, apri: x.apri || a?.apri || null,
-      item: x.item || null, inviate: x.inviate || {}, sessione
+      item: x.item || null, inviate: x.inviate || {}, sessione,
+      mandata: x.mandata ?? null, ferma: x.ferma ?? null, verso: x.verso ?? null
     })
     if (a) {
       coperti.add(a)
-      if (x.tipo !== 'errore') a.stato = 'aspetta'
+      if (viste.get(x.id).mandata === null) {
+        chiedono.add(a)
+        if (x.tipo !== 'errore') a.stato = 'aspetta'
+      }
     }
   }
   for (const b of lista(q?.bot).filter(record)) {
     const a = attori.find(a => a.bot && (b.id ? a.botId === b.id : a.nome === b.nome))
     for (const i of lista(b.item)) {
-      if (i?.stato !== 'needs_you') continue
+      const { uid, voce, rinviato, mandata, ferma } = coda.di(i)
+      if (i?.stato !== 'needs_you' || rinviato) continue
       const d = i.domanda, evento = stringa(d?.evento)
       const intero = stringa(b.id) + ':' + stringa(i.uid)
-      const voce = lista(q?.coda?.voci).find(v => v && v.bot === b.nome && (v.uid === intero || v.uid === i.uid))
-      const uid = voce?.uid || (q?.coda?.diTutti ? intero : stringa(i.uid))
       const qs = quesiti(d?.domande)
       const apri = bersaglio({}, i.chat ? { ...b, chatHome: { id: i.chat } } : b)
       eventi.add(JSON.stringify([b.nome, evento, evento ? '' : i.titolo]))
       aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto,
         titolo: d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
-        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs) })
+        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs), mandata, ferma, verso: versoBot(b) })
     }
   }
   for (const e of lista(extra?.agenti).filter(record)) {
@@ -496,11 +538,13 @@ function daFare(q, gruppi, extra, stimati) {
       quesiti: quesiti(x.domanda?.domande), da: stimati.has(a) ? a.da : x.da, apri: x.apri })
   }
   for (const a of attori) {
-    if (coperti.has(a) || !['aspetta', 'errore'].includes(a.stato)) continue
+    if (chiedono.has(a) || (coperti.has(a) && a.stato !== 'errore') || !['aspetta', 'errore'].includes(a.stato)) continue
     const tipo = a.stato === 'errore' ? 'errore' : 'attesa'
     const da = tipo === 'attesa' && a.da !== null && a.fine !== null ? Math.max(a.da, a.fine) : a.fine ?? a.da
     aggiungi(a, { id: tipo + ':' + a.chiave, tipo, titolo: a.domanda || a.fa, contesto: a.testo, da })
   }
+  // The session of a bot that stopped on a question already answered is that item, as in the Queue: it does not ask again.
+  for (const a of coperti) if (!chiedono.has(a) && a.stato === 'aspetta') { a.stato = a.anche ? 'lavoro' : 'riposo'; a.anche = false }
   const priorita = ['permesso', 'piano', 'domanda', 'item', 'attesa', 'errore']
   return [...viste.values()].sort((a, b) => priorita.indexOf(a.tipo) - priorita.indexOf(b.tipo) ||
     (a.da ?? Infinity) - (b.da ?? Infinity) || confronta(a.id, b.id))

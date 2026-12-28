@@ -160,7 +160,38 @@ function simula(scenario, caseBot, immagine) {
     }
   }
 
-  const preferenze = { team: squadra, invioScelte: ricco ? { suo: true } : null }
+  const preferenze = { invioScelte: ricco || leggimi ? { suo: true } : null, seguiOrca: false }
+  // Orca's sidebar groups, once «Follow Orca's groups» is on: two invented ones, and the last bots in no group.
+  const lead = {}
+  const gruppi = [['g-lantern', 'Lantern', '#d9822b', { emoji: '🏮' }, 2, 4], ['g-compass', 'Compass', '#3b82c4', { lettere: 'CO' }, 0, 2]]
+    .map(([id, nome, colore, icona, da, a]) => ({ id, nome, colore, icona, origine: 'orca', bot: bot.slice(da, a).map(b => b.id) })).filter(t => t.bot.length)
+  let teamScelti = squadra
+  function squadre() {
+    if (!preferenze.seguiOrca || !gruppi.length) return { team: teamScelti }
+    const team = gruppi.map(t => ({ ...t, lead: lead[t.id] ?? t.bot[0], ...(lead[t.id] && { leadScelto: true }) }))
+    const dentro = new Set(team.flatMap(t => t.bot)), sciolti = bot.filter(b => !dentro.has(b.id))
+    const ordine = [...team.flatMap(t => t.bot), ...sciolti.map(b => b.id)]
+    return { team, barra: { righe: [...team.map(t => ({ team: t.id })), ...sciolti.map(b => ({ bot: b.id }))], fissati: 0 }, bot: ordine.map(id => bot.find(b => b.id === id)) }
+  }
+  // The one queue, as src/norma.ts composes it: a question whose choices all went out waits for the bot, ten minutes at most.
+  const priorita = {}
+  let passati = 0
+  function coda(attese) {
+    const adesso = Date.now() + passati
+    const pronte = voci.map(v => {
+      const sue = v.domanda.domande.map((d, q) => Object.entries(scelte).filter(([k]) => (k + ':').startsWith([v.uid, v.domanda.evento, q, ''].join(':'))).map(([, s]) => s.quando))
+      const quando = sue.every(s => s.length) ? Math.max(...sue.flat()) : 0
+      return quando ? { ...v, inviata: { quando, ...(adesso - quando >= 600000 && { fermo: true }) } } : v
+    })
+    const daDecidere = pronte.filter(v => !v.inviata || v.inviata.fermo)
+    const riga = (uid, tipo, nome, botId, p) => ({ uid, tipo, bot: nome, botId, doppioni: [], precedenza: { p: priorita[uid] ?? p, fascia: priorita[uid] ?? p ?? 2, motivi: uid in priorita ? [{ chiave: 'tua', n: priorita[uid] }] : [] } })
+    const fila = [
+      ...pronte.map(v => riga(v.uid, 'item', v.bot, bot.find(b => b.nome === v.bot).id, v.conPallino ? v.priorita : null)),
+      ...attese.filter(a => a.origine === 'agente').map(a => riga(a.chiave, 'agente', a.chi, null, null))
+    ].sort((a, b) => a.precedenza.fascia - b.precedenza.fascia)
+    return { bot: '', diTutti: true, presente: true, voci: pronte, altre: [], fila, rinviate: 0, titoli: true, aspettano: daDecidere.length, decidi: daDecidere.map(v => v.uid),
+      oggi: 0, inCorso: 0, progetti: [...new Set(voci.map(v => v.bot))] }
+  }
   function capoDi(i) {
     // Atlas sent five agents out.
     if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
@@ -228,13 +259,13 @@ function simula(scenario, caseBot, immagine) {
     for (const v of voci) attese.push({ chiave: 'item:' + v.uid + ':' + v.domanda.evento, origine: 'item', chi: v.bot,
       dove: v.progetto, titolo: v.titolo, domanda: v.domanda, da: v.da, apri: null })
     return {
-      quando, fermo: false, bot, progetti: stanze, attese, ...preferenze,
+      quando, fermo: false, bot, progetti: stanze, attese, ...preferenze, ...squadre(),
       fonti: {
         cli: { ok: true, quando, errore: null }, motore: { ok: true, aggiornato: quando, errore: null, spento: false },
         ufficioDa: 'motore', incrociDisponibili: true
       },
       conteggi: { agenti: tutti.length, lavoro: conta('al lavoro'), aspettano: attese.length, errori: conta('errore'), incroci: 0 },
-      coda: { bot: '', diTutti: true, presente: true, voci, aspettano: voci.length, decidi: voci.map(v => v.uid), oggi: 0, inCorso: 0, progetti: voci.map(v => v.bot) },
+      coda: coda(attese),
       botInArrivo: [], automazioni: [], messaggi: [], schede: [], incroci: [], zone: [], scelte, violazioni: []
     }
   }
@@ -274,6 +305,8 @@ function simula(scenario, caseBot, immagine) {
     posta.push({ id: 'r' + (posta.length + 1), da: sessione(da), a: sessione(a), quando: Date.now() })
     aggiornamenti.invia({ quando: Date.now() })
   }
+  // `__passano(11)`: the queue is read as if eleven more minutes had gone by, and no bot had picked anything up.
+  globalThis.__passano = (minuti) => { passati += minuti * 60000; aggiornamenti.invia({ quando: Date.now() }) }
   globalThis.__inviati = []
   const ricevute = new Map()
   function risposta(nome, dati) {
@@ -314,6 +347,7 @@ function simula(scenario, caseBot, immagine) {
         if (scelte[k]) return { stato: 'inviata', ...scelte[k], gia: true }
         scelte[k] = { o: dati.o, quando: Date.now() }
         globalThis.__inviati.push(dati)
+        aggiornamenti.invia({ quando: Date.now() })
         return { stato: 'inviata', ...scelte[k] }
       }
       case 'regia.botScelte': {
@@ -326,14 +360,25 @@ function simula(scenario, caseBot, immagine) {
         else delete preferenze.serverScelto
         return { serverScelto: preferenze.serverScelto ?? null }
       case 'regia.team.salva':
-        preferenze.team = dati.team.length ? dati.team.map((t) => ({ ...t, origine: 'manuale' })) : squadra
-        return { team: preferenze.team, violazioni: [] }
+        teamScelti = dati.team.length ? dati.team.map((t) => ({ ...t, origine: 'manuale' })) : squadra
+        return { team: squadre().team, violazioni: [] }
+      case 'regia.gruppi':
+        if (typeof dati.segui === 'boolean') { preferenze.seguiOrca = dati.segui; aggiornamenti.invia({ quando: Date.now() }) }
+        return { seguiOrca: preferenze.seguiOrca }
+      case 'regia.gruppo.lead':
+        if (dati.bot) lead[dati.team] = dati.bot
+        else delete lead[dati.team]
+        return risposta('regia.gerarchia.leggi')
+      case 'regia.priorita':
+        for (const uid of [dati.uid, ...(dati.anche ?? [])]) if (dati.p === null) delete priorita[uid]; else priorita[uid] = dati.p
+        return { p: dati.p }
+      case 'regia.priorita.chiedi': return dati.conferma ? { esiti: [] } : { impronta: 'demo', regole: [] }
       case 'regia.gerarchia.salva':
         if (dati.gerarchia) preferenze.gerarchia = { ...dati.gerarchia, salvata: Date.now() }
         else delete preferenze.gerarchia
         return risposta('regia.gerarchia.leggi')
       case 'regia.gerarchia.leggi':
-        return { team: preferenze.team, gerarchia: preferenze.gerarchia ?? null, violazioni: [] }
+        return { team: squadre().team, gerarchia: preferenze.gerarchia ?? null, violazioni: [] }
       case 'regia.gerarchia.applica': return dati.conferma ? { esiti: [] } : { impronta: 'demo', regole: [] }
       default: throw new Error('Richiesta sconosciuta: ' + nome)
     }

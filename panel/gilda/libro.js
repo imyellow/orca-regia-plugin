@@ -210,7 +210,7 @@ export class Libro {
     // Aspetta, ma nessuna richiesta dice cosa: almeno la domanda si legge.
     const sola = !richieste.length && a.stato === 'aspetta' ? frase(a.domanda) : ''
     if (sola || this.sola) { this.sola ??= el('p', { class: 'gr-domanda' }); scrivi(this.sola, sola); if (sola) this.chiede.corpo.append(this.sola); else this.sola.remove() }
-    this.chiede.vedi(richieste.length > 0 || Boolean(sola), a.stato === 'errore' ? this.t.tipi.errore : this.t.libro.chiede)
+    this.chiede.vedi(richieste.length > 0 || Boolean(sola), a.stato === 'errore' ? this.t.tipi.errore : richieste.length && richieste.every((r) => numero(r.mandata) !== null) ? this.t.bacheca.mandata : this.t.libro.chiede)
   }
   corrente(a, L) {
     const s = a.strumento, d = a.todo, totale = numero(d?.totale) || 0, fatti = Math.min(numero(d?.fatti) || 0, totale)
@@ -266,7 +266,7 @@ export class Libro {
       return [segno(x.stato), premi ? el('button', { class: 'g-filo', 'data-k': 'av:' + (x.chiave || i), onclick: premi }, x.nome) : el('span', {}, x.nome), coda(t.figliStati[x.stato], nomeModello(frase(x.modello)), numero(x.da) === null ? '' : t.durata(ora - x.da))]
     }))
 
-    const item = lista(c.item).filter((x) => frase(x?.titolo) && !['done', 'closed'].includes(x.stato)).map((x) => [numero(x.numero), x.titolo, x.stato])
+    const item = lista(c.item).filter((x) => frase(x?.titolo)).map((x) => [numero(x.numero), x.titolo, x.stato])
     this.item.rifai(L.item, item, () => voci(item, ([n, titolo, s]) => [segno({ needs_you: 'aspetta', in_progress: 'lavoro', blocked: 'errore' }[s] || 'riposo'), el('span', {}, titolo), coda(n !== null && '#' + n, t.itemStati[s])]))
 
     const auto = lista(c.automazioni).filter((x) => frase(x?.nome)).map((x) => [x.nome, frase(x.regola), x.attiva !== false, x.attiva !== false && numero(x.prossima) !== null && x.prossima > ora ? L.prossima(t.durata(x.prossima - ora)) : ''])
