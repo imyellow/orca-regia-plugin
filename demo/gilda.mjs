@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -50,7 +50,7 @@ function simula(scenario, caseBot, immagine) {
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -113,6 +113,8 @@ function simula(scenario, caseBot, immagine) {
         const i = (g < 6 ? g * 7 : 42 + (g - 6) * 6) + j
         return agente(i, i % 5 === 4 ? 'al lavoro' : stati[i % 5], titoli[(i * 5) % titoli.length])
       })))
+      // One bot with everyone it ever sent out: five at work, six just done, five at rest. And one agent of nobody.
+      case 'squad': return [casa(), progetto('tide-atlas', [...serie(5, 0, 'al lavoro'), ...serie(6, 5, 'finito'), ...serie(5, 11, 'fermo')]), progetto('观星手册', [agente(16, 'al lavoro', '校对星表')])]
       case 'empty': return [progetto('Archivio', [])]
       case 'one': return [progetto('Faro', [agente(0, 'al lavoro')])]
       case 'many': {
@@ -196,6 +198,7 @@ function simula(scenario, caseBot, immagine) {
     // Atlas sent five agents out.
     if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
+    if (scenario === 'squad') return i < 16 ? sessione(100) : null
     if (scenario === 'titles') return i < 5 ? sessione(100) : i > 6 && i < 11 ? sessione(6) : null
     if (!ricco && !['many', 'live', 'titlescrowd'].includes(scenario)) return null
     // Include a malformed cycle alongside a real two-level dispatch.

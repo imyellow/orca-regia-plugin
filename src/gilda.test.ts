@@ -881,6 +881,63 @@ test('pane references resolve across worktrees, including terminal panes and str
   assert.equal(agenti[1].risponde, false)
 })
 
+/** Two chats of a bot (`id` its Home), and workspaces as `orca worktree ps` gives them: the ones the bot made carry `botOwner`. */
+const deiBot = (origine: unknown, campi: Campi = {}) => ({ bot: 'Vela', botOwner: { installationId: 'here', botId: 'b1', how: 'created', originChatSessionId: origine, ...campi } })
+const pannello = (sessione: string) => `structured-agent-session-${sessione}:leaf`
+const capi = async (worktrees: Campi[]) => {
+  const casa = { bot: 'Vela', botHome: true, agents: [{ orcaSessionId: id, paneKey: pannello(id) }, { orcaSessionId: altro, paneKey: pannello(altro) }] }
+  const { extra } = worker(async args => args[1] === 'ps' ? { worktrees: [casa, ...worktrees] } : {})
+  return Object.fromEntries((await extra()).agenti.filter((a: any) => a.capo || ![id, altro].includes(a.sessione)).map((a: any) => [a.sessione, a.capo]))
+}
+
+test('a worker Orca no longer links stays under the bot chat that made its workspace', async () => {
+  assert.deepEqual(await capi([
+    { ...deiBot(id), agents: [{ orcaSessionId: 'linked', state: 'working', parentPaneKey: pannello(id) }] },
+    { ...deiBot(id), agents: [{ orcaSessionId: 'done', state: 'done', parentPaneKey: null }, { orcaSessionId: 'second', state: 'done' }] },
+    { ...deiBot(altro), agents: [{ orcaSessionId: 'other chat', state: 'done', parentPaneKey: null }] }
+  ]), { linked: id, done: id, second: id, 'other chat': altro })
+})
+
+test('the parent Orca gives always wins over the owner of the workspace, also when it is gone', async () => {
+  assert.deepEqual(await capi([
+    { ...deiBot(id), agents: [{ orcaSessionId: 'w', parentPaneKey: pannello(altro) }, { orcaSessionId: 'nested', parentPaneKey: pannello('w') }, { orcaSessionId: 'orphan', parentPaneKey: 'closed-pane' }] },
+    // Started by a worker, in a workspace of its own: once unlinked it is still of the same bot.
+    { ...deiBot(id), agents: [{ orcaSessionId: 'nested, unlinked' }] }
+  ]), { w: altro, nested: 'w', orphan: null, 'nested, unlinked': id })
+})
+
+test('the owner of a workspace counts only when a chat still here made it: not handed over, not a home, not malformed, not of a server', async () => {
+  const uno = async (w: Campi) => (await capi([{ ...w, agents: [{ orcaSessionId: 'x', state: 'done' }] }])).x
+  assert.equal(await uno(deiBot(id)), id)
+  assert.equal(await uno(deiBot('a chat that is gone')), null)
+  assert.equal(await uno(deiBot('x')), null, 'its own chat')
+  assert.equal(await uno(deiBot(id, { how: 'handed-over' })), null)
+  assert.equal(await uno(deiBot(id, { how: undefined })), null)
+  assert.equal(await uno({ ...deiBot(id), botHome: true }), null)
+  for (const botOwner of [undefined, null, '', id, 7, true, [], {}, { how: 'created' }]) assert.equal(await uno({ bot: 'Vela', botOwner }), null, JSON.stringify(botOwner))
+  for (const originChatSessionId of [null, '', 7, {}, [id]]) assert.equal(await uno(deiBot(originChatSessionId)), null, JSON.stringify(originChatSessionId))
+  assert.equal(await uno({ ...deiBot(id), hostId: 'server' }), undefined)
+})
+
+test('the owner of a workspace never closes a circle, so the real links in it stay', async () => {
+  const ciclo = (agents: Campi[]) => capi([{ agents: [{ orcaSessionId: 'chat', parentPaneKey: pannello('w') }] }, { ...deiBot('chat'), agents }])
+  assert.deepEqual(await ciclo([{ orcaSessionId: 'w' }, { orcaSessionId: 'z' }]), { chat: 'w', w: null, z: 'chat' })
+  // A circle Orca itself gives is left to the hall, which breaks it; whoever hangs from it must not hang the worker.
+  assert.deepEqual(await ciclo([{ orcaSessionId: 'w', parentPaneKey: pannello('chat') }, { orcaSessionId: 'z' }]), { chat: 'w', w: 'chat', z: 'chat' })
+  assert.deepEqual(await capi([{ ...deiBot('a'), agents: [{ orcaSessionId: 'b' }] }, { ...deiBot('b'), agents: [{ orcaSessionId: 'a' }] }]), { b: 'a', a: null })
+})
+
+test('the finished workers of a bot are in its squad, not in a second one with the name of the project', async () => {
+  const lavori = ['w1', 'w2', 'f1', 'f2', 'f3', 'f4']
+  const { extra } = worker(async args => args[1] === 'ps' ? { worktrees: [
+    { bot: 'Vela', botHome: true, agents: [{ orcaSessionId: id, paneKey: pannello(id) }] },
+    ...lavori.map(t => ({ ...deiBot(id), agents: [{ orcaSessionId: t, address: t, state: t[0] === 'w' ? 'working' : 'done', parentPaneKey: t[0] === 'w' ? pannello(id) : null }] }))
+  ] } : {})
+  const q = { bot: [{ ...bot, chatHome: { id } }], progetti: [progetto('Bots', [avatar]), progetto('Porto', [...lavori.map(t => terminale(t, t[0] === 'w' ? 'al lavoro' : 'finito')), terminale('by hand', 'finito')])] }
+  const { gruppi } = scena(q, { extra: await extra() })
+  assert.deepEqual(gruppi.map(g => [g.nome, g.capo?.nome ?? null, g.attori.map(a => a.chiave).sort()]), [['Porto', 'Vela', lavori.slice().sort()], ['Porto', null, ['by hand']]])
+})
+
 test('worker keeps running commands and agents, then agents finished strictly less than a minute ago', async () => {
   const ora = 90000
   const recent = { kind: 'agent', state: 'done', firstObservedAt: 2, observedAt: ora - 59999 }
@@ -1119,6 +1176,18 @@ test('the hall places everybody once, inside the walls, without sharing a seat, 
     p.strati.forEach((z, i) => { if (i) assert.ok(z.y < p.strati[i - 1].y + p.strati[i - 1].h, dove) })
     assert.ok(p.strati.at(-1)!.y + p.strati.at(-1)!.h >= p.H - 1, dove)
   }
+})
+
+test('in a squad too big for one ring those at work sit with the leader, and nobody is left out', () => {
+  // By key the finished come first, as in the snapshot: a01…a30, then the ones at work.
+  const attori = [...Array.from({ length: 30 }, (_, i) => persona('a' + String(i + 1).padStart(2, '0'), 'finito')), persona('w1'), persona('w2', 'aspetta'), persona('w3', 'errore')]
+  const p = disponi({ gruppi: [{ id: 'g', nome: 'G', capo: persona('capo'), attori }], W: 900, alt: 760 })
+  assert.equal(p.posti.size, 34)
+  assert.equal(p.cartelli.length, 2)
+  const conCapo = p.fili.map((f: any) => f.a)
+  assert.equal(conCapo.length, 24)
+  assert.deepEqual(conCapo.filter((k: string) => k[0] === 'w').sort(), ['w1', 'w2', 'w3'])
+  assert.deepEqual(conCapo.filter((k: string) => k[0] === 'a').sort(), attori.slice(0, 21).map(a => a.chiave), 'the others keep their order')
 })
 
 test('a nameplate takes the width of its name when there is room, and never touches its neighbour', () => {

@@ -58,7 +58,7 @@ function pezzi(t, H) {
   return v
 }
 
-const dorme = (a) => a.stato === 'riposo'
+const dorme = (a) => a.stato === 'riposo', finito = (a) => a.stato === 'finito'
 const caso = (seme, n) => { const x = Math.imul((seme ^ (n * 0x9e3779b1)) >>> 0, 0x85ebca6b); return ((x ^ (x >>> 13)) >>> 0) / 4294967296 }
 const semeDi = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
 const stringi = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -153,9 +153,10 @@ function prepara(gruppi) {
     const svegli = g.attori.filter((a) => !dorme(a)), capoSveglio = g.capo && (!dorme(g.capo) || svegli.length || g.capo.piccoli?.length)
     if (!svegli.length && !capoSveglio) { for (const a of [g.capo, ...g.attori]) if (a) pausa.push({ a, g }); continue }
     // Chi dorme resta con la sua squadra se è piccola; se no va a sedersi con gli altri che riposano.
-    const con = g.capo && g.attori.length <= 10 ? g.attori : svegli
+    let con = g.capo && g.attori.length <= 10 ? g.attori : svegli
     for (const a of g.attori) if (!con.includes(a)) pausa.push({ a, g })
-    // Una squadra enorme si divide: il capo resta con la prima parte.
+    // Una squadra enorme si divide: il capo resta con la prima parte, e con lui chi non ha finito.
+    if (con.length > 24) con = [...con.filter((a) => !finito(a)), ...con.filter(finito)]
     for (let i = 0; i === 0 || i < con.length; i += 24) squadre.push({ g, capo: i ? null : g.capo || null, attori: con.slice(i, i + 24), parte: i })
   }
   return { squadre, pausa }

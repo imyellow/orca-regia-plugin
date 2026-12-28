@@ -337,7 +337,7 @@ function aiutanti(children: unknown, ora: number, sigle: Map<string, string>): E
 
 function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
   const tutti = new Map<string, ExtraAgente>(), spazi = new Map<string, string>(), sigle = new Map<string, string>()
-  const pannelli = new Map<string, string>(), padri = new Map<string, string>()
+  const pannelli = new Map<string, string>(), padri = new Map<string, string>(), origini = new Map<string, string>()
   const chat = new Map(agenti.filter(locale).map(a => [str(a.orcaSessionId), a]))
   for (const [id, a] of chat) if (id && str(a.paneKey)) pannelli.set(a.paneKey, id)
   function aggiungi(sessione: string, w: Json, g: Json) {
@@ -346,6 +346,8 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
     const percorso = str(w.path), chiavi = new Set([sessione, 'orca_session_id:' + sessione, str(g.address), str(g.paneKey), str(a?.paneKey)])
     for (const k of [g.paneKey, a?.paneKey]) if (str(k)) pannelli.set(k, sessione)
     if (str(g.parentPaneKey)) padri.set(sessione, g.parentPaneKey)
+    // Not a workspace handed over to a bot (who works there can be older than that), nor a bot's own home.
+    else if (w.botOwner?.how === 'created' && w.botHome !== true) origini.set(sessione, str(w.botOwner.originChatSessionId))
     for (const nome of [g.taskTitle, g.conversationName, g.displayName, a?.title]) {
       if (!str(nome) || !percorso) continue
       chiavi.add(nome + '/' + percorso)
@@ -374,6 +376,13 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
   for (const [id, pane] of padri) {
     const padre = /^structured-agent-session-([^:]+):/.exec(pane)?.[1] || pannelli.get(pane)
     if (padre && padre !== id && tutti.has(padre)) tutti.get(id)!.capo = padre
+  }
+  // Orca forgets the parent of a worker that ended; its workspace still says which chat of a bot made it. This only fills
+  // the gap: never against a parent Orca gives, and never closing a circle, which would cost the real links in it.
+  for (const [id, origine] of origini) {
+    const sopra = new Set<string>()
+    for (let x: string | null | undefined = origine; x && !sopra.has(x); x = tutti.get(x)?.capo) sopra.add(x)
+    if (tutti.has(origine) && !sopra.has(id)) tutti.get(id)!.capo = origine
   }
   return { agenti: [...tutti.values()], spazi, sigle }
 }
