@@ -38,16 +38,43 @@ orca plugin dev load ./orca-regia-plugin
 
 It asks for the same approval. Orca runs the plugin from that very folder, so do not move or delete it while it is loaded. When you save a file Orca reloads the plugin by itself; it asks again only if the plugin wants new access.
 
-**Afterwards.** `orca plugin list` shows the plugin, its `<plugin-key>` and its status, `running` when all is well (`pending` means that it still waits for your approval). A loaded folder has the key `local.regia`.
+**Afterwards.** `orca plugin list` shows the plugin, its `<plugin-key>` and its status, `running` when all is well (`pending` means that it still waits for your approval). Installed from GitHub the key is `imyellow.regia`; a loaded folder has the key `local.regia`.
 
 | To | From GitHub | From a folder |
 |---|---|---|
-| update | `orca plugin update <plugin-key>` | `git pull` in the folder |
+| update | `orca plugin update imyellow.regia`; see [below](#update-to-a-new-version) | `git pull` in the folder |
 | turn off | `orca plugin disable <plugin-key>` | `orca plugin dev unload local.regia`; the folder stays where it is |
 | turn on again | `orca plugin enable <plugin-key>`, which asks for approval again | `orca plugin dev load <folder>` |
 | remove | `orca plugin uninstall <plugin-key>`, which also deletes what it had saved | unload it as above, then delete the folder |
 
-**If you have the original Regia,** the two run side by side: two panels, and every notification twice. Turn the original off with `orca plugin disable cryptosecco.regia`.
+### Update to a new version
+
+**Installed from GitHub:**
+
+```sh
+orca plugin update imyellow.regia
+```
+
+This takes the newest commit of this repository. If the new version asks for no new access, it keeps your approval and there is nothing else to do. If it does, the command stops with `approval_required` and the version you have keeps running: read what is new in the list, then run the command it prints, with `--approve <fingerprint>`.
+
+**Loaded from a folder:**
+
+```sh
+cd orca-regia-plugin
+git pull
+```
+
+Orca reloads the plugin by itself. If it does not, run `orca plugin dev reload`.
+
+**Then check it:** `orca plugin list` shows the version and `running`. Small fixes can come out under the same version number, so an unchanged number does not mean that the update failed. If an open panel or hall still looks like the old one, close it and open it again.
+
+**Do not uninstall first.** Uninstalling deletes what the plugin had saved, such as your settings and the cats you picked.
+
+### Coming from the original Regia
+
+Updating `cryptosecco.regia` follows the original repository, which does not have the Guild. To get it, install this fork as above.
+
+**If you keep both,** the two run side by side: two panels, and every notification twice. Turn the original off with `orca plugin disable cryptosecco.regia`.
 
 ## How to use
 
