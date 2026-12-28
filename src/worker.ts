@@ -1634,7 +1634,7 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
     return nonTrovato
   }
 
-  try { avviaGilda(orca, { eseguibile: async () => eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria) }) } catch { /* Optional guild data. */ }
+  try { avviaGilda(orca, { invii: dip, eseguibile: async () => eseguibileBuono(dip, (await leggiImpostazioni()).orca, memoria) }) } catch { /* Optional guild data. */ }
   orca.panels.handle('regia.quadro', async () => {
     visto()
     return quadro ?? (await aggiorna())

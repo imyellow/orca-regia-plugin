@@ -174,7 +174,7 @@ function simula(scenario, caseBot, immagine) {
     return { team, barra: { righe: [...team.map(t => ({ team: t.id })), ...sciolti.map(b => ({ bot: b.id }))], fissati: 0 }, bot: ordine.map(id => bot.find(b => b.id === id)) }
   }
   // The one queue, as src/norma.ts composes it: a question whose choices all went out waits for the bot, ten minutes at most.
-  const priorita = {}
+  const priorita = {}, consegne = []
   let passati = 0
   function coda(attese) {
     const adesso = Date.now() + passati
@@ -307,6 +307,8 @@ function simula(scenario, caseBot, immagine) {
   }
   // `__passano(11)`: the queue is read as if eleven more minutes had gone by, and no bot had picked anything up.
   globalThis.__passano = (minuti) => { passati += minuti * 60000; aggiornamenti.invia({ quando: Date.now() }) }
+  // The item of the first bot moves to a chat of a group of bots, which takes no mail from Regia.
+  globalThis.__gruppo = () => { for (const i of [bot[0].item[0], voci[0]]) i.chat = 'bot-group-member-demo'; aggiornamenti.invia({ quando: Date.now() }) }
   globalThis.__inviati = []
   const ricevute = new Map()
   function risposta(nome, dati) {
@@ -325,6 +327,7 @@ function simula(scenario, caseBot, immagine) {
         return { linguaScelta: preferenze.linguaScelta ?? null }
       case 'regia.registro': return { stato: 'sconosciuta', nome: '', testo: '' }
       case 'gilda.extra': return extra()
+      case 'gilda.consegne': return consegne
       case 'gilda.invia': {
         const testo = typeof dati.testo === 'string' ? dati.testo.trim() : ''
         if (!extra().agenti.some(a => a.sessione === dati.sessione && a.risponde) || !testo || Array.from(testo).length > 4000 || !dati.richiesta) return { stato: 'errore', motivo: 'input' }
@@ -345,8 +348,13 @@ function simula(scenario, caseBot, immagine) {
         if (!domanda?.opzioni[dati.o]) return { stato: 'cambiata', motivo: 'opzione' }
         const k = [dati.item, dati.evento, dati.q, ...(domanda.multi ? [dati.o] : [])].join(':')
         if (scelte[k]) return { stato: 'inviata', ...scelte[k], gia: true }
+        // As in src/worker.ts: in the chat of the item if the bot that gets it owns it, and that chat is not of a group.
+        // `__esito = 'forse'`: the message leaves, and Orca never says so.
+        const suo = bot.find(b => b.nome === v.bot), chi = preferenze.invioScelte.id ?? suo.id
+        consegne.push({ numero: v.numero, bot: chi, nellItem: chi === suo.id && !/^bot-group-member-/.test(v.chat), server: '', quando: Date.now() })
+        globalThis.__inviati.push({ ...dati, a: chi })
+        if (globalThis.__esito === 'forse') return { stato: 'errore', motivo: 'Orca did not answer in time. Check the chat before trying again: the choice may have reached it.' }
         scelte[k] = { o: dati.o, quando: Date.now() }
-        globalThis.__inviati.push(dati)
         aggiornamenti.invia({ quando: Date.now() })
         return { stato: 'inviata', ...scelte[k] }
       }

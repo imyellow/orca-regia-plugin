@@ -3,7 +3,7 @@
 import { Teatro, ritratto } from './teatro.js'
 import { Bacheca } from './bacheca.js'
 import { Libro } from './libro.js'
-import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, aperti } from './dati.js'
+import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, aperti, ricevente } from './dati.js'
 import { NOMI_SCENE } from './palco.js'
 import { testo } from './testi.js'
 
@@ -92,7 +92,7 @@ export class Gilda {
     if (this.leggo) return void (this.ancora = true)
     this.leggo = true
     try {
-      const [q] = await Promise.all([this.api.plugin.request('regia.quadro', {}, { timeoutMs: 120000 }), this.caricaExtra()])
+      const [q] = await Promise.all([this.api.plugin.request('regia.quadro', {}, { timeoutMs: 120000 }), this.caricaExtra(), this.caricaConsegne()])
       if (q && Array.isArray(q.progetti)) this.q = q
       this.guasto = ''
     } catch (err) {
@@ -102,6 +102,13 @@ export class Gilda {
     this.leggo = false
     this.disegna()
     if (this.ancora) { this.ancora = false; if (this.viva) void this.carica() }
+  }
+  /** Who got each choice that left. Without an answer the last ones stay: they do not change. */
+  async caricaConsegne(timeoutMs = 20000) {
+    try {
+      const v = await this.api.plugin.request('gilda.consegne', {}, { timeoutMs })
+      if (Array.isArray(v)) this.consegne = v
+    } catch { /* The request says nothing of who got it, and then nobody is named. */ }
   }
   async caricaExtra() {
     try {
@@ -138,7 +145,7 @@ export class Gilda {
     this.intesta()
     if (!this.q) { this.scrivi(this.guasto ? 'errore' : 'carica'); return }
     const ora = Date.now(), memoria = (this.memoria = continuita(this.memoria, this.q, this.extra))
-    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria })
+    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria, consegne: this.consegne })
     let s = leggi()
     if (this.gatti(s)) s = leggi()
     // La scheda conosce tutti; in scena va solo chi conta adesso.
@@ -311,21 +318,29 @@ export class Gilda {
     // `fatte` are those that did go out, `quale` the one that stopped the rest: Orca refused it, or never said how it ended.
     let partite = 0
     const fatte = []
+    // Who got it, as the worker noted it: the menu may have changed after this page last read it. `quale` left at `quando`, or after `dal`.
+    const verso = async (x) => {
+      await this.caricaConsegne(3000)
+      return ricevente(this.q, this.consegne, { numero: r.item.numero, server: r.server, apri: r.apri }, x)
+    }
+    let arrivata = null
     for (const o of scelte) {
       // The first of several options moves the request among the sent ones: the others still go.
       const ora = this.richieste().find(x => x.id === r.id)
       if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid ||
         JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita, fatte }
+      const dal = Date.now() - 1000
       let x
       try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
       if (x?.stato === 'spento') return { stato: 'spento', fatte }
-      if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse', fatte, quale: o } : { stato: 'errore', motivo: x?.motivo, fatte, quale: o } }
+      if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse', fatte, quale: o, verso: await verso({ dal }) || r.destino } : { stato: 'errore', motivo: x?.motivo, fatte, quale: o } }
+      arrivata = await verso({ quando: x.quando })
       if (!x.gia) partite++
       // Answered before, from here or from the Queue: the option that went out is `x.o`, not the one just pressed.
-      else if (Number.isInteger(x.o) && x.o !== o) return { stato: 'gia', detto: r.quesiti[q]?.opzioni[x.o]?.etichetta }
+      else if (Number.isInteger(x.o) && x.o !== o) return { stato: 'gia', detto: r.quesiti[q]?.opzioni[x.o]?.etichetta, verso: arrivata }
       fatte.push(o)
     }
-    return partite ? this.consegnata({ stato: 'inviata', fatte }, r.chiave) : { stato: 'inviata', fatte }
+    return partite ? this.consegnata({ stato: 'inviata', fatte, verso: arrivata }, r.chiave) : { stato: 'inviata', fatte, verso: arrivata }
   }
   /** Partita davvero: in scena una colomba la porta a chi la aspettava. */
   consegnata(x, chiave) { if (x.stato === 'inviata') this.teatro?.posta(chiave); return x }

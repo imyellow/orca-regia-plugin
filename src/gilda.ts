@@ -4,7 +4,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { open, readdir, stat } from 'node:fs/promises'
-import { dipendenzeVere, eseguibiliCli, ID_BOT, ID_CONSEGNA } from './fonti'
+import { dipendenzeVere, eseguibiliCli, ID_BOT, ID_CONSEGNA, type Dipendenze } from './fonti'
+import { oggettoScelta } from './norma'
 
 type Json = Record<string, any>
 type Turno = { da: number | null; fine: number | null; esito: 'corso' | 'riuscito' | 'fallito' | 'interrotto' }
@@ -31,7 +32,14 @@ type Visto = { sessione: string; sigla: string; voce: ExtraAgente['aiutanti'][nu
  */
 type Esito = { stato: 'inviata' } | { stato: 'gia' | 'forse'; testo: string } | { stato: 'errore'; motivo: string }
 type Invio = { sessione: string; testo: string; richiesta: string; conferma?: boolean }
+/**
+ * Who a choice on an item was handed to, as the command that left says: the bot, and whether it went in the chat of the
+ * item (`nellItem`) or in the bot's Home chat. The menu «Send choices to» can change afterwards; this does not.
+ */
+type Consegna = { numero: number; bot: string; nellItem: boolean; server: string; quando: number }
 type Opzioni = {
+  /** The worker's own way to send: what leaves through it is noted, and otherwise untouched. */
+  invii?: Pick<Dipendenze, 'lanciaCon' | 'adesso'>
   cli?: (args: string[]) => Promise<Json>
   eseguibile?: () => Promise<string>
   adesso?: () => number
@@ -42,6 +50,7 @@ declare module 'orca' {
   interface PluginRequests {
     'gilda.extra': { output: Extra }
     'gilda.invia': { input: Invio; output: Esito }
+    'gilda.consegne': { output: Consegna[] }
   }
 }
 
@@ -369,6 +378,32 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
   return { agenti: [...tutti.values()], spazi, sigle }
 }
 
+const CHIAVE_CONSEGNE = 'gilda.consegne'
+/** Notes who gets each choice, from the arguments of the command that sends it: never the text. The last 200, also after a restart. */
+function consegne(orca: OrcaWorkerApi, invii: NonNullable<Opzioni['invii']>) {
+  const nuove: Consegna[] = []
+  let lette: Promise<Consegna[]> | undefined
+  const prima = () => (lette ??= orca.storage.get(CHIAVE_CONSEGNE).then(v => array(v)
+    .filter(x => Number.isInteger(x.numero) && ID_BOT.test(str(x.bot)) && num(x.quando) !== null)
+    .map(x => ({ numero: x.numero, bot: x.bot, nellItem: x.nellItem === true, server: str(x.server), quando: x.quando })))
+    .catch(e => { lette = undefined; throw e }))
+  const tutte = (vecchie: Consegna[]) => [...vecchie, ...nuove].slice(-200)
+  function nota(args: string[]) {
+    const dopo = (k: string) => str(args[args.indexOf(k) + 1 || args.length])
+    const oggetto = dopo('--subject'), numero = Number(/(\d+)$/.exec(oggetto)?.[1]), bot = dopo('--to').replace(/^bot:/, '')
+    if (args[1] !== 'send' || !numero || oggetto !== oggettoScelta(numero) || !ID_BOT.test(bot)) return
+    nuove.push({ numero, bot, nellItem: args.includes('--item'), server: dopo('--environment'), quando: invii.adesso() })
+    // Notes that cannot be read are not written over: they are tried again at the next choice.
+    prima().then(v => orca.storage.set(CHIAVE_CONSEGNE, tutte(v))).catch(() => {})
+  }
+  const manda = invii.lanciaCon
+  invii.lanciaCon = (eseguibile, args, ingresso) => {
+    try { nota(args) } catch { /* A note is never worth a send. */ }
+    return manda.call(invii, eseguibile, args, ingresso)
+  }
+  return () => prima().then(tutte, () => tutte([]))
+}
+
 export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
   const adesso = opzioni.adesso || Date.now, casa = opzioni.casa || homedir()
   const leggi = trascrizioni(casa)
@@ -488,6 +523,7 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
       return esito
     } finally { partenze.delete(chiave) }
   }
+  if (opzioni.invii) orca.panels.handle('gilda.consegne', consegne(orca, opzioni.invii))
   orca.panels.handle('gilda.extra', extra)
   orca.panels.handle('gilda.invia', invia)
 }

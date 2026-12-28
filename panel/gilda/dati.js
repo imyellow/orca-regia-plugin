@@ -375,7 +375,7 @@ export function scena(q, opzioni = {}) {
     attori.sort((a, b) => confronta(a.chiave, b.chiave))
     return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot), ...(da !== undefined && { da, posto }) }
   })
-  const tutte = daFare(q, progettiVisibili, opzioni?.extra, stimati, coda)
+  const tutte = daFare(q, progettiVisibili, opzioni?.extra, stimati, coda, opzioni?.consegne)
   const richieste = tutte.filter(r => r.mandata === null), mandate = tutte.filter(r => r.mandata !== null)
   for (const r of richieste.slice().reverse()) {
     const a = scelti.get(r.chiave)
@@ -457,13 +457,38 @@ export function testoRisposta(r, qi, oi) {
   return (prefisso + (domande.length > 1 ? stringa(q.testo) + ' → ' : '') + scelta).replace(/\s+/g, ' ').trim()
 }
 
-/** The options the worker remembers as sent, by question: `{ scelte, quando }`. Its keys are those of `chiaveScelta` in norma.ts. */
-function inviate(q, uid, evento, qs) {
+/**
+ * Where a choice on a request lands, as in `invia` (src/worker.ts): in the chat of the item when the item is of the bot
+ * that gets it and that chat is not of a group of bots, otherwise in the Home chat of that bot. `altrove`: it is not the
+ * chat of the item, so the button that opens it says whose it is.
+ */
+const arrivo = (b, nellItem, apri) => ({ nome: stringa(b.nome), altrove: !nellItem, apri: nellItem ? apri : bersaglio({}, b) })
+const botCon = (q, id) => stringa(id) && lista(q?.bot).find(b => record(b) && stringa(b.id).toLowerCase() === stringa(id).toLowerCase())
+
+/**
+ * Who really got a choice, from what the worker noted when it left (`gilda.consegne`): `quando` is when the worker says it
+ * was sent, a moment before the note; with `dal` it is the last one from then on, for a send Orca never confirmed.
+ * Null: nobody knows, and nobody is named.
+ */
+export function ricevente(q, consegne, r, { quando = null, dal = null }) {
+  const sue = lista(consegne).filter(c => c?.numero === r?.numero && stringa(c.server) === stringa(r?.server) && c.quando >= (quando ?? dal) && (quando === null || c.quando - quando < 10000))
+  const c = quando === null ? sue.at(-1) : sue.sort((x, y) => x.quando - y.quando)[0], b = c && botCon(q, c.bot)
+  return b ? arrivo(b, c.nellItem, r.apri) : null
+}
+
+/**
+ * The options the worker remembers as sent, by question: `{ scelte, quando, verso }`. Its keys are those of `chiaveScelta`
+ * in norma.ts. `verso`, who got them, only when it is known of every one; if they are several, the chat is of the last.
+ */
+function inviate(q, uid, evento, qs, chi) {
   const fuori = {}
   qs.forEach((d, n) => {
     const chiavi = d.multi ? d.opzioni.map((_, o) => `${uid}:${evento}:${n}:${o}`) : [`${uid}:${evento}:${n}`]
     const mandate = chiavi.map(k => q?.scelte?.[k]).filter(s => valido(s?.o, d.opzioni.length))
-    if (mandate.length) fuori[n] = { scelte: mandate.map(s => s.o), quando: Math.max(...mandate.map(s => numero(s.quando) ?? 0)) }
+    if (!mandate.length) return
+    const versi = mandate.slice().sort((x, y) => (numero(x.quando) ?? 0) - (numero(y.quando) ?? 0)).map(chi)
+    fuori[n] = { scelte: mandate.map(s => s.o), quando: Math.max(...mandate.map(s => numero(s.quando) ?? 0)),
+      ...(versi.every(Boolean) && { verso: { ...versi.at(-1), nome: [...new Set(versi.map(v => v.nome))].join(', ') } }) }
   })
   return fuori
 }
@@ -471,11 +496,12 @@ function inviate(q, uid, evento, qs) {
 // Specific requests take precedence over the matching summary or plain
 // waiting state. Two different questions for one person remain distinct.
 // An item with all its choices sent is in the list too, with `mandata`: it does not wait on the person, but it can be shown.
-function daFare(q, gruppi, extra, stimati, coda) {
+function daFare(q, gruppi, extra, stimati, coda, consegne) {
   const attori = gruppi.flatMap(g => g.attori)
   const dove = new Map(gruppi.flatMap(g => g.attori.map(a => [a, g.nome])))
   const viste = new Map(), coperti = new Set(), chiedono = new Set(), eventi = new Set(), sessioni = new Set()
   const versoBot = b => q?.invioScelte?.suo ? b.nome : q?.invioScelte?.manca ? null : stringa(q?.invioScelte?.bot)
+  const riceve = b => q?.invioScelte?.suo ? b : botCon(q, q?.invioScelte?.id)
   const aggiungi = (a, x) => {
     if (viste.has(x.id)) return
     const sessione = x.sessione || a?.sessione || null
@@ -488,7 +514,7 @@ function daFare(q, gruppi, extra, stimati, coda) {
       titolo, breve, contesto: stringa(x.contesto),
       quesiti: x.quesiti || [], da: numero(x.da) ?? a?.da ?? null, modo, apri: x.apri || a?.apri || null,
       item: x.item || null, inviate: x.inviate || {}, sessione,
-      mandata: x.mandata ?? null, ferma: x.ferma ?? null, verso: x.verso ?? null
+      mandata: x.mandata ?? null, ferma: x.ferma ?? null, verso: x.verso ?? null, destino: x.destino ?? null, server: x.server ?? ''
     })
     if (a) {
       coperti.add(a)
@@ -507,10 +533,14 @@ function daFare(q, gruppi, extra, stimati, coda) {
       const intero = stringa(b.id) + ':' + stringa(i.uid)
       const qs = quesiti(d?.domande)
       const apri = bersaglio({}, i.chat ? { ...b, chatHome: { id: i.chat } } : b)
+      // `destino`: where a choice would go now. One that already left keeps the bot it went to.
+      const chi = riceve(b), server = stringa(b.server?.via)
+      const destino = chi ? arrivo(chi, stringa(chi.id) === stringa(b.id) && !/^bot-group-member-/.test(stringa(i.chat)), apri) : null
+      const versoChi = s => ricevente(q, consegne, { numero: numero(i.numero), server, apri }, { quando: numero(s.quando) ?? 0 })
       eventi.add(JSON.stringify([b.nome, evento, evento ? '' : i.titolo]))
       aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto,
         titolo: d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
-        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs), mandata, ferma, verso: versoBot(b) })
+        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs, versoChi), mandata, ferma, verso: versoBot(b), destino, server })
     }
   }
   for (const e of lista(extra?.agenti).filter(record)) {

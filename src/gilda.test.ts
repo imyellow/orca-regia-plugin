@@ -21,6 +21,9 @@ import { BOTS, HOME, demoCli } from '../demo/demo.mjs'
 import { componi, normaCli } from './norma'
 import { NEUTRE } from './opzioni'
 import type { Bot, Quadro } from './protocol'
+import type { Dipendenze } from './fonti'
+import { avvia, deactivate } from './worker'
+import { mockHost, mountWorker } from 'orca/testing'
 
 type Campi = Record<string, unknown>
 const progetto = (nome: string, agenti: Campi[], schede: string[] = []) => ({ nome, agenti, schede })
@@ -683,7 +686,8 @@ test('le scelte successive si fermano se la domanda sparisce o cambia durante la
   for (const dopo of [[], [{ ...r, quesiti: [{ ...r.quesiti[0], testo: 'Altre?' }] }]]) {
     const s = { richieste: [r] }, scelte: number[] = []
     const g = Object.assign(Object.create(Gilda.prototype), { s, T: { risposta: { sparita: 'sparita' } },
-      api: { plugin: { request: async (_: string, x: { o: number }) => {
+      api: { plugin: { request: async (nome: string, x: { o: number }) => {
+        if (nome !== 'regia.scelta') return [] as any
         scelte.push(x.o); s.richieste = dopo; return { stato: 'inviata' }
       } } } })
     assert.equal((await g.rispondi({ richiesta: r, scelte: [0, 1] })).motivo, 'sparita')
@@ -1436,7 +1440,7 @@ function ufficio(richieste: any[], { invia, scelta }: { invia?: (x: any) => Prom
   const colombe: string[] = []
   const g: any = Object.assign(Object.create(Gilda.prototype), {
     s: { richieste }, T: testo('en'), attori: new Map(richieste.map(r => [r.chiave, { sessione: r.sessione, risponde: true }])), carica: async () => {},
-    teatro: { posta: (k: string) => colombe.push(k) }, api: { plugin: { request: (nome: string, x: any) => nome === 'gilda.invia' ? invia!(x) : scelta!(x) } }
+    teatro: { posta: (k: string) => colombe.push(k) }, api: { plugin: { request: (nome: string, x: any) => nome === 'gilda.invia' ? invia!(x) : nome === 'gilda.consegne' ? Promise.resolve([]) : scelta!(x) } }
   })
   const azioni = { rispondi: (x: any) => g.rispondi(x), invia: (x: any) => g.invia(x), apri() {} }
   return { g, colombe, azioni, vista: () => new Risposta(azioni) as any }
@@ -2129,7 +2133,7 @@ test('the Guild waits two minutes for the picture: the limit goes in the options
   const chieste: any[] = []
   const g = Object.assign(Object.create(Gilda.prototype), { disegna() {}, api: { plugin: { request: async (...x: any[]) => { chieste.push(x); return null } } } })
   await g.carica()
-  assert.deepEqual(chieste.sort((a, b) => a[0] < b[0] ? -1 : 1), [['gilda.extra', {}, { timeoutMs: 20000 }], ['regia.quadro', {}, { timeoutMs: 120000 }]])
+  assert.deepEqual(chieste.sort((a, b) => a[0] < b[0] ? -1 : 1), [['gilda.consegne', {}, { timeoutMs: 20000 }], ['gilda.extra', {}, { timeoutMs: 20000 }], ['regia.quadro', {}, { timeoutMs: 120000 }]])
 })
 
 test('several options: the first one sent moves the request among the sent ones, and the others still go', async t => {
@@ -2169,8 +2173,9 @@ test('what was sent names the bot it went to, and one not picked up after ten mi
   v.mostra(r, 'en')
   t.mock.timers.tick(500)
   await premi(v, 'o:0')
-  assert.match(v.corpo.textContent, /Atlas will pick it up shortly/)
-  const quando = Date.now(), inviate = { 0: { scelte: [0], quando } }
+  // Nobody has said yet who got it: the menu may have changed, so no name is given.
+  assert.match(v.corpo.textContent, /The bot will pick it up shortly/)
+  const quando = Date.now(), verso = { nome: 'Atlas', altrove: false, apri: null }, inviate = { 0: { scelte: [0], quando, verso } }
   t.mock.timers.tick(5 * MINUTI)
   v.mostra({ ...r, inviate, mandata: quando }, 'en')
   assert.match(v.corpo.textContent, /Atlas will pick it up shortly/)
@@ -2181,7 +2186,7 @@ test('what was sent names the bot it went to, and one not picked up after ten mi
   assert.ok(tasto(v, 'chat'))
   // Several options: what went out stays off, and the note is there too.
   const m = trePezzi('stale', {}).r, w = ufficio([m], {}).vista()
-  w.mostra({ ...m, verso: 'Atlas', inviate: { 0: { scelte: [1], quando } }, ferma: quando }, 'en')
+  w.mostra({ ...m, verso: 'Echo', inviate: { 0: { scelte: [1], quando, verso } }, ferma: quando }, 'en')
   assert.match(w.corpo.textContent, /Sent 12m ago, Atlas has not picked it up/)
   assert.deepEqual(spente(w), [1])
 })
@@ -2233,4 +2238,192 @@ echo "[$ORCA_ENVIRONMENT$ORCA_PAIRING_CODE$ORCA_REMOTE_PAIRING] $*" >> '${regist
   const righe = (await readFile(registro, 'utf8')).trim().split('\n')
   assert.ok(righe.some(r => r.includes('agent send')))
   for (const r of righe) assert.match(r, /^\[\] .*--environment local --json$/)
+})
+
+/*
+ * Where a choice really lands, end to end: the real worker on demo data and a stand-in CLI, the real buttons of the Guild.
+ * `aperte`: the chats Orca was asked to open; `spedite`: the messages it was given. `esito`: how the next sends end.
+ */
+const casaDi = (b: { home: string }) => 'chat-' + b.home
+let pagine = 0
+async function posta(t: any, { menu, gruppo = false, lingua = 'en', memoria = {} }: { menu: { id: string; nome: string }; gruppo?: boolean; lingua?: string; memoria?: Record<string, any> }) {
+  const c = demoCli(Date.now()) as Record<string, any>
+  for (const b of Object.values(BOTS) as any[]) Object.assign(c['bot chats --bot ' + b.id].chats[0], { id: casaDi(b), home: true })
+  const item = itemDi(c, BOTS.sage, 6)
+  item.chat = { id: gruppo ? 'bot-group-member-demo' : 'chat-of-item-6', title: 'Rate limits' }
+  const aperte: string[] = [], spedite: string[] = [], stato = { esito: 'ok' as 'ok' | 'muta' | 'no' }
+  const niente = async (): Promise<any> => { throw new Error('ENOENT') }
+  const dip = {
+    casa: HOME, vivo: () => true, adesso: () => Date.now(), leggiFile: niente, elenca: niente, stato: niente, leggiByte: niente, vero: async (x: string) => x,
+    dopo: () => ({ annulla() {} }), osserva: () => ({ chiudi() {} }),
+    lancia: async (_: string, args: string[]) => {
+      const k = args.filter(a => a !== '--json').join(' ')
+      if (k.startsWith('bot chats open ')) { aperte.push(k.slice(15)); return JSON.stringify({ ok: true, result: { chatId: args[3], focused: true } }) }
+      const n = /^bot item show (\d+)$/.exec(k)?.[1]
+      for (const b of Object.values(BOTS) as any[]) for (const i of c['bot item list --bot ' + b.id].items) if (String(i.number) === n) return JSON.stringify({ ok: true, result: { item: { ...i, owner: { botId: b.id, name: b.name } } } })
+      if (!(k in c)) throw new Error('no such command: ' + k)
+      return JSON.stringify({ ok: true, result: c[k] })
+    },
+    lanciaCon: async (_: string, args: string[], corpo: string) => {
+      if (stato.esito === 'no') throw new Error('refused')
+      spedite.push(args[args.indexOf('--to') + 1].slice(4) + (args.includes('--item') ? ' item' : ' home') + ' ' + /Choice: (\w)/.exec(corpo)![1])
+      if (stato.esito === 'muta') throw Object.assign(new Error('stopped'), { killed: true })
+      return '{"ok":true,"result":{}}'
+    }
+  } as unknown as Dipendenze
+  const host = mockHost({ results: { 'workspace.list': { workspaces: [], truncated: false }, 'workspace.open': { opened: true }, 'notifications.show': { delivered: true }, 'statusBar.update': { ok: true } }, settings: {}, storage: { 'scelte.bot': menu, ...memoria } } as any)
+  const w: any = await mountWorker({ default: (orca: any) => avvia(orca, dip), deactivate } as any, { host, events: ['agent.status.changed', 'workspace.changed', 'workspace.created', 'workspace.removed'], commands: ['show'] } as any)
+  t.after(() => w.deactivate())
+  await w.request('regia.aggiorna', {})
+  /** A page of the Guild. Its own reading would ask the real CLI: here it finds nobody. */
+  const apriPagina = async () => {
+    const g: any = Object.assign(Object.create(Gilda.prototype), {
+      T: testo(lingua), lingua, attori: new Map(), avviso() {}, teatro: { posta() {} },
+      api: { plugin: { request: (nome: string, x: any) => nome === 'gilda.extra' ? Promise.resolve({ quando: Date.now(), agenti: [], posta: [] }) : w.request(nome, x) } },
+      disegna() { this.s = scena(this.q, { ora: Date.now(), consegne: this.consegne }) }
+    })
+    await g.carica()
+    // A page opened again has no drafts of the one before: they live in the module.
+    const fresca = await import('../panel/gilda/bacheca.js?pagina=' + pagine++) as any
+    const v = new fresca.Risposta({ rispondi: (x: any) => g.rispondi(x), apri: (b: any) => g.apri(b), attivaInvio: () => g.attivaInvio() } as any) as any
+    const mostra = async () => { await g.carica(); v.mostra(g.richieste().find((r: any) => r.item?.numero === 6), lingua, { ora: Date.now() }); t.mock.timers.tick(500) }
+    await mostra()
+    /** The words on the chat button, and the chat it really opens. */
+    const chat = async () => { aperte.length = 0; const nome = tasto(v, 'chat')?.textContent; await premi(v, 'chat'); return [nome, aperte.join()] }
+    return { g, v, mostra, chat, testo: () => v.corpo.textContent as string }
+  }
+  const scegli = (b: { id: string; name: string } | null) => w.request('regia.botScelte', { bot: b ? b.id : '' })
+  return { apriPagina, spedite, stato, scegli, w, host, scelta: (o: number) => w.request('regia.scelta', { item: SAGGIO + ':demo-6', evento: 'ev-s6', q: 0, o }) }
+}
+const CHIEDE = { id: 'owner', nome: '' }, AD_ATLANTE = { id: ATLANTE, nome: 'Atlas' }
+const apre = (b: { id: string }, chat: string) => `${chat} --bot ${b.id} --focus`
+
+test('the chat button opens the chat where the choice lands, before the click, once sent, in doubt and not picked up, in both languages', async t => {
+  pagina(t)
+  const casi = [
+    { nome: 'another bot is picked', menu: AD_ATLANTE, gruppo: false, dove: apre(BOTS.atlas, casaDi(BOTS.atlas)), chi: 'Atlas', a: ATLANTE + ' home' },
+    { nome: 'the item lives in a chat of a group', menu: CHIEDE, gruppo: true, dove: apre(BOTS.sage, casaDi(BOTS.sage)), chi: 'Sage', a: SAGGIO + ' home' },
+    { nome: 'both', menu: AD_ATLANTE, gruppo: true, dove: apre(BOTS.atlas, casaDi(BOTS.atlas)), chi: 'Atlas', a: ATLANTE + ' home' },
+    { nome: 'the chat of the item', menu: CHIEDE, gruppo: false, dove: apre(BOTS.sage, 'chat-of-item-6'), chi: '', a: SAGGIO + ' item' }
+  ]
+  for (const lingua of ['en', 'zh-CN']) for (const x of casi) {
+    const T = testo(lingua).risposta, dice = x.nome + ' ' + lingua, tastoAtteso = [x.chi ? lingua === 'en' ? `Open ${x.chi}’s chat` : `打开 ${x.chi} 的聊天` : T.apri, x.dove]
+    const u = await posta(t, { ...x, lingua }), p = await u.apriPagina()
+    assert.deepEqual(await p.chat(), tastoAtteso, dice + ': before')
+    // Orca never says how it ended: the button next to «send again» is the one that matters.
+    u.stato.esito = 'muta'
+    await premi(p.v, 'o:0')
+    assert.ok(tasto(p.v, 'rimanda'), dice)
+    if (x.chi) assert.ok(p.testo().includes(lingua === 'en' ? `Check ${x.chi}’s chat` : `查看 ${x.chi} 的聊天`), p.testo())
+    assert.deepEqual(await p.chat(), tastoAtteso, dice + ': in doubt')
+    await p.mostra()
+    assert.deepEqual(await p.chat(), tastoAtteso, dice + ': in doubt, read again')
+    u.stato.esito = 'ok'
+    await premi(p.v, 'rimanda')
+    assert.deepEqual(u.spedite, [x.a + ' A', x.a + ' A'])
+    await p.mostra()
+    assert.ok(p.testo().includes(T.inviataDice(x.chi || 'Sage')), p.testo())
+    if (x.chi) assert.deepEqual(await p.chat(), tastoAtteso, dice + ': sent')
+    t.mock.timers.tick(11 * MINUTI)
+    await u.w.request('regia.aggiorna', {})
+    for (const q of [p, await u.apriPagina()]) {
+      await q.mostra()
+      assert.ok(q.testo().includes(x.chi || 'Sage') && q.testo().includes(lingua === 'en' ? 'has not picked it up' : '还没有处理'), q.testo())
+      assert.deepEqual(await q.chat(), tastoAtteso, dice + ': not picked up')
+    }
+    assert.equal(u.spedite.length, 2)
+  }
+})
+
+test('who got the choice stays who got it when Send choices to is changed afterwards, wherever it was sent from', async t => {
+  pagina(t)
+  const atlante = ['Open Atlas’s chat', apre(BOTS.atlas, casaDi(BOTS.atlas))]
+  for (const da of ['Guild', 'Queue']) {
+    const u = await posta(t, { menu: AD_ATLANTE }), p = await u.apriPagina()
+    if (da === 'Guild') await premi(p.v, 'o:1')
+    else assert.equal((await u.scelta(1)).stato, 'inviata')
+    for (const dopo of [BOTS.echo, null]) {
+      await u.scegli(dopo)
+      for (const q of [p, await u.apriPagina()]) {
+        await q.mostra()
+        assert.match(q.testo(), /Ask for per-IP too.*Atlas will pick it up/, da)
+        assert.doesNotMatch(q.testo(), /Echo|Sage/)
+        assert.deepEqual(await q.chat(), atlante, da)
+      }
+    }
+    t.mock.timers.tick(11 * MINUTI)
+    // Orca restarted meanwhile: the plugin remembers.
+    await u.w.deactivate()
+    const dopo = await posta(t, { menu: { id: BOTS.echo.id, nome: 'Echo' }, memoria: Object.fromEntries(Object.entries(u.host.data().storage).filter(([k]) => k !== 'scelte.bot')) as any }), n = await dopo.apriPagina()
+    assert.match(n.testo(), /Atlas has not picked it up/, da)
+    assert.deepEqual(await n.chat(), atlante, da)
+    assert.deepEqual(u.spedite, [ATLANTE + ' home B'])
+    await dopo.w.deactivate()
+  }
+})
+
+test('in doubt the name stays too, and sending again says when it would go to somebody else', async t => {
+  pagina(t)
+  const u = await posta(t, { menu: AD_ATLANTE }), p = await u.apriPagina()
+  u.stato.esito = 'muta'
+  await premi(p.v, 'o:0')
+  assert.doesNotMatch(p.testo(), /goes to/)
+  await u.scegli(BOTS.echo)
+  await p.mostra()
+  assert.match(p.testo(), /Check Atlas’s chat/)
+  assert.match(p.testo(), /Sending it again goes to Echo\./)
+  assert.deepEqual(await p.chat(), ['Open Atlas’s chat', apre(BOTS.atlas, casaDi(BOTS.atlas))])
+  await premi(p.v, 'arrivata')
+  assert.match(p.testo(), /Atlas will pick it up/)
+  assert.deepEqual(u.spedite, [ATLANTE + ' home A'])
+})
+
+test('the menu changed a moment before the click: the page names who really got it, not who it had promised', async t => {
+  pagina(t)
+  const u = await posta(t, { menu: AD_ATLANTE }), p = await u.apriPagina()
+  await u.scegli(BOTS.echo)
+  await premi(p.v, 'o:0')
+  assert.deepEqual(u.spedite, [BOTS.echo.id + ' home A'])
+  assert.match(p.testo(), /Echo will pick it up/)
+  assert.deepEqual(await p.chat(), ['Open Echo’s chat', apre(BOTS.echo, casaDi(BOTS.echo))])
+})
+
+test('a choice sent before the plugin kept who got it names nobody, and one Orca refused is not taken for the one that left', async t => {
+  pagina(t)
+  const vecchia = { 'scelte.inviate': { [SAGGIO + ':demo-6:ev-s6:0']: { o: 0, quando: Date.now() - 11 * MINUTI } } }
+  for (const lingua of ['en', 'zh-CN']) {
+    const u = await posta(t, { menu: AD_ATLANTE, memoria: vecchia, lingua }), p = await u.apriPagina()
+    assert.match(p.testo(), lingua === 'en' ? /the bot has not picked it up/ : /Bot 还没有处理/)
+    assert.doesNotMatch(p.testo(), /Atlas has|Sage has|(Atlas|Sage) 还没有/)
+    await u.w.deactivate()
+  }
+  const u = await posta(t, { menu: AD_ATLANTE }), p = await u.apriPagina()
+  u.stato.esito = 'no'
+  await premi(p.v, 'o:0')
+  assert.match(p.testo(), /Not sent/)
+  u.stato.esito = 'ok'
+  await u.scegli(BOTS.echo)
+  t.mock.timers.tick(1000)
+  await p.mostra()
+  await premi(p.v, 'riprova')
+  await p.mostra()
+  assert.deepEqual(u.spedite, [BOTS.echo.id + ' home A'])
+  assert.match(p.testo(), /Echo will pick it up/)
+})
+
+test('what the worker notes of a send is who and where, never the text, and a note that fails never stops the send', async () => {
+  const spedite: string[][] = [], invii = { adesso: () => 5, lanciaCon: async (_: string, args: string[], _corpo: string) => { spedite.push(args); return 'ok' } }
+  const metodi: Record<string, (d?: Campi) => Promise<any>> = {}, storia: any[] = []
+  const orca = { panels: { handle: (k: string, f: any) => { metodi[k] = f } }, storage: { get: async () => { throw new Error('locked') }, set: async (_: string, v: any) => { storia.push(v) } } }
+  avviaGilda(orca as any, { database: false, invii } as any)
+  const manda = (n: number, ...piu: string[]) => invii.lanciaCon('orca', ['orchestration', 'send', '--from', 'regia', '--to', 'bot:' + ATLANTE, '--type', 'status', '--subject', 'Regia · choice · item ' + n, '--body-file', '-', ...piu, '--json'], 'SECRET')
+  assert.equal(await manda(6), 'ok')
+  await manda(7, '--item', '7', '--environment', 'studio')
+  await invii.lanciaCon('orca', ['orchestration', 'send', '--to', 'bot:' + ATLANTE, '--subject', 'Regia · hierarchy rules', '--json'], 'SECRET')
+  assert.equal(spedite.length, 3)
+  const note = await metodi['gilda.consegne']()
+  assert.deepEqual(note, [{ numero: 6, bot: ATLANTE, nellItem: false, server: '', quando: 5 }, { numero: 7, bot: ATLANTE, nellItem: true, server: 'studio', quando: 5 }])
+  assert.doesNotMatch(JSON.stringify([note, storia]), /SECRET/)
+  // What could not be read is never written over.
+  assert.deepEqual(storia, [])
 })
