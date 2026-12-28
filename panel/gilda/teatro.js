@@ -76,7 +76,7 @@ const ONDE = { fiamma: [3.2, 5, 7.5, 0.1], lume: [1.4, 2.2, 8, 0.1], stoffa: [2.
 const ALTO = { colomba: 46, topo: 26, libro: 40, farfalla: 18, gomitolo: 20 }
 
 export class Teatro {
-  /** `targa(attore, righe)` dà l'HTML della targhetta; `cartello(gruppo, n)` quello di un progetto; `scegli(chiave)` un clic. */
+  /** `targa(attore, righe)` dà l'HTML della targhetta; `cartello(gruppo, n, righe)` quello di una squadra; `scegli(chiave)` un clic. */
   constructor(radice, { targa, cartello, scegli, visibile = () => innerHeight }) {
     Object.assign(this, { radice, targa, cartello, scegli, visibile })
     this.metro = document.createElement('canvas').getContext('2d'); this.misure = new Map(); this.titoli = new Map(); this.misura = this.misura.bind(this); this.misuraCartello = this.misuraCartello.bind(this)
@@ -193,8 +193,14 @@ export class Teatro {
   }
   misuraCartello(g, n, s) {
     const { righe } = this.cartello(g, n), px = 12 * (0.6 + 0.4 * s), st = this.stileCartello ||= getComputedStyle(this.radice)
-    const conto = righe.conto ? this.lungo(righe.conto, `600 ${(px * 0.86).toFixed(2)}px ${st.fontFamily}`) + 7 + righe.conto.length * 0.03 * px : 0
-    return Math.ceil(this.lungo(righe.nome, `600 ${px.toFixed(2)}px ${st.getPropertyValue('--titoli')}`) + righe.nome.length * 0.03 * px + conto + (righe.corona ? 1.5 * px + 7 : 0) + 32)
+    // The same sizes as .g-cartello in gilda.css: the letter-spacing, 14px on each side, 7px between the pieces.
+    const largo = (x, corpo, famiglia) => this.lungo(x, `600 ${corpo.toFixed(2)}px ${famiglia}`) + x.length * 0.03 * px
+    const intitola = (x) => largo(x, px, st.getPropertyValue('--titoli')), conto = largo(righe.conto, px * 0.86, st.fontFamily), corona = righe.corona ? 1.25 * px + 5 : 0
+    const id = 'cartello|' + px.toFixed(2) + '|' + righe.nome
+    let t = this.titoli.get(id)
+    if (!t) { if (this.titoli.size > 500) this.titoli.clear(); this.titoli.set(id, (t = titolo(righe.nome, intitola, px))) }
+    const lato = Math.max(corona, conto + 7), bordo = 29
+    return { una: Math.ceil(corona + t.largo + 7 + conto + bordo), sotto: Math.ceil(Math.max(corona + t.largo, conto) + bordo), due: Math.ceil(t.intera + lato + bordo), nome: righe.nome, spezza: (w) => t.spezza(w - lato - bordo) }
   }
   /**
    * Quanto è larga una targhetta scritta per intero: gli stessi caratteri di gilda.css (.g-nome). Se il titolo può andare
@@ -249,9 +255,12 @@ export class Teatro {
       usati.add(k)
       let n = this.cart.get(k)
       if (!n) { n = document.createElement('div'); n.className = 'g-cartello'; this.cart.set(k, n); this.sopra.prepend(n) }
-      const h = this.cartello(c.g, c.n).html, stretta = c.w / c.intera
+      const { html: h, righe } = this.cartello(c.g, c.n, c.righe), dice = c.tronco ? righe.nome : ''
       if (n._h !== h) { n._h = h; n.innerHTML = h }
-      n.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;--fn:${stretta < 1 && stretta >= 0.86 ? (stretta - 0.005).toFixed(3) : 1}`
+      // Only a title that is cut has something more to say to the pointer.
+      if (n.title !== dice) n.title = dice
+      n.classList.toggle('g-tagliato', c.tronco)
+      n.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px`
     })
     for (const [k, n] of this.cart) if (!usati.has(k)) { n.remove(); this.cart.delete(k) }
   }

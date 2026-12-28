@@ -203,6 +203,76 @@ function prova({ squadre, pausa, t, s, forma, m, agio }) {
   return { file, s, t, su, fondo: y, piu, coppiaH }
 }
 
+/** Quanto è alto un cartello, alla scala 1: una riga, o due. */
+const CARTELLO = { una: 20, due: 34 }
+/**
+ * Il posto dei cartelli. Ognuno chiede quel che gli serve per il titolo intero e sta al centro della sua squadra; se il
+ * vicino di fila, un gatto o un muro lo tocca si sposta di lato, senza lasciare la squadra. Se non basta va su due righe:
+ * prima il conto sotto il titolo, poi il titolo spezzato. Solo quando non c'è altro il titolo si taglia (`tronco`).
+ * `misura(gruppo, n, s)`: `{ una, sotto, due, spezza(w) }`, le larghezze delle tre forme (teatro.js); o un numero solo.
+ */
+function appendi(cartelli, { s, W, tutti, alta, misura }) {
+  const GIOCO = 4 * s, righe = new Map()
+  for (const c of cartelli) {
+    const v = misura ? misura(c.g, c.n, s) : c.w, cx = c.x + c.w / 2
+    // Sopra i gatti della sua squadra il cartello ha già il suo posto; per il resto si ferma prima di quel che trova.
+    const libero = (h) => {
+      let a = 4, b = W - 4
+      for (const q of tutti) {
+        const suo = q.g === c.g ? c.w / 2 : 0
+        const urta = (x, mezza, ya, yb) => { if (ya < c.y + h && yb > c.y) { if (x < cx) a = Math.max(a, Math.min(x + mezza + 3 * s, cx - suo)); else b = Math.min(b, Math.max(x - mezza - 3 * s, cx + suo)) } }
+        const [m, su] = q.tipo === 'tavola' ? [48, 84] : q.tipo === 'banco' ? [44, 76] : q.tipo === 'terra' ? [28, 50] : [34, 66]
+        urta(q.x, m * s, q.y - su * s, q.y)
+        if (q.tipo === 'tavola' || q.tipo === 'banco') urta(q.x, (q.tipo === 'tavola' ? 62 : 43) * s, q.y, q.terra)
+        urta(q.x, q.lw / 2, q.y + q.targa, q.y + q.targa + alta(q))
+        if (q.dw) urta(q.x + q.dx, q.dw / 2, q.y - 146 * s, q.y - 60 * s)
+      }
+      return [a, b]
+    }
+    const x = { c, cx, corsia: c.w / 2, k: 0, forme: typeof v === 'number' ? [v] : [v.una, v.sotto, v.due], v, limiti: [libero(CARTELLO.una * s), libero(CARTELLO.due * s)] }
+    x.w = x.forme[0]
+    righe.has(c.fila) ? righe.get(c.fila).push(x) : righe.set(c.fila, [x])
+  }
+  for (const r of righe.values()) {
+    r.sort((p, q) => p.cx - q.cx)
+    // Da sinistra e da destra: i due modi di farci stare tutti; a metà strada nessuno si sposta più del vicino. `null`: non ci stanno.
+    const metti = () => {
+      const lo = [], hi = [], sin = [], des = [], n = r.length
+      const lim = (x) => { const [a, b] = x.limiti[x.k ? 1 : 0], d = x.cx - x.w / 2, m = Math.min(x.w / 4, x.corsia * 0.75); return [Math.max(a, d - m), Math.min(b - x.w, d + m), d] }
+      for (let i = 0; i < n; i++) lo[i] = Math.max(lim(r[i])[0], i ? lo[i - 1] + r[i - 1].w + GIOCO : -Infinity)
+      for (let i = n - 1; i >= 0; i--) { hi[i] = Math.min(lim(r[i])[1], i < n - 1 ? hi[i + 1] - GIOCO - r[i].w : Infinity); if (lo[i] > hi[i] + 0.01) return null }
+      for (let i = 0; i < n; i++) sin[i] = Math.min(hi[i], Math.max(lim(r[i])[2], lo[i], i ? sin[i - 1] + r[i - 1].w + GIOCO : lo[i]))
+      for (let i = n - 1; i >= 0; i--) des[i] = Math.max(lo[i], Math.min(lim(r[i])[2], hi[i], i < n - 1 ? des[i + 1] - GIOCO - r[i].w : hi[i]))
+      return sin.map((x, i) => (x + des[i]) / 2)
+    }
+    const prende = (x, k) => { x.k = k; x.w = x.forme[k] }
+    const piu = (x) => x.forme.findIndex((w, k) => k > x.k && w < x.w)
+    let p
+    while (!(p = metti())) {
+      const x = r.filter((x) => piu(x) > 0).sort((a, b) => b.w - a.w)[0]
+      if (!x) break
+      prende(x, piu(x))
+    }
+    if (p) for (const x of r) {
+      // Chi era il più largo non è sempre chi dava fastidio: chi può torna a una riga.
+      const k = x.k
+      for (let prova = 0; prova < k; prova++) { prende(x, prova); const q = metti(); if (q) { p = q; break } prende(x, k) }
+    } else {
+      // Nessuna forma basta: si accorciano i più larghi, tutti alla stessa misura.
+      const intere = r.map((x) => x.w), stringe = (max) => r.forEach((x, i) => { x.w = Math.min(intere[i], max) })
+      let a = 60 * s, b = Math.max(...intere)
+      for (let i = 0; i < 12; i++) { const m = (a + b) / 2; stringe(m); if (metti()) a = m; else b = m }
+      stringe(a); p = metti() || r.map((x) => x.cx - x.w / 2)
+      r.forEach((x, i) => { if (x.w < intere[i]) x.k = 2 })
+    }
+    r.forEach((x, i) => {
+      const { c, v, k } = x
+      const d = k === 2 && v.spezza ? v.spezza(x.w) : null
+      Object.assign(c, { x: p[i], w: x.w, righe: k === 1 ? { righe: [v.nome, ''], unione: '' } : d, tronco: Boolean(d?.tronco) })
+    })
+  }
+}
+
 const FORME = { stretto: [{ lati: 2, dietro: false }, { lati: 2, dietro: true }, { lati: 0, dietro: false }], largo: [{ lati: 4, dietro: false }, { lati: 6, dietro: false }, { lati: 2, dietro: false }, { lati: 2, dietro: true }] }
 const ARREDO = { taverna: [7, 5, 6, 8, 5], piazza: [7, 6, 7, 5, 7], biblio: [10, 8, 10, 7, 8] }
 
@@ -290,7 +360,7 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
         return siede(f.pausa, cx, y + (r.h - alto) * 0.55, largoQui, f.colonne)
       }
       const { q, an } = f, sm = semeDi(q.g.id + q.parte), cima = y + Math.max(0, r.h - (an.h + TITOLO) * s) * (0.15 + caso(sm, 2) * 0.4)
-      cartelli.push({ g: q.g, parte: q.parte, x: cx - w / 2, y: cima, w, n: q.attori.filter((m) => m.stato !== 'riposo' && m.stato !== 'finito').length + (q.capo && q.capo.stato === 'lavoro' ? 1 : 0) })
+      cartelli.push({ g: q.g, parte: q.parte, fila: ri, x: cx - w / 2, y: cima, w, n: q.attori.filter((m) => m.stato !== 'riposo' && m.stato !== 'finito').length + (q.capo && q.capo.stato === 'lavoro' ? 1 : 0) })
       occupa(cx, cima + 20 * s, w, 22 * s)
       an.file.forEach((fila, fi) => {
         const yf = cima + (TITOLO + fila.y) * s, [l, d] = libero(t, yf), manca = Math.max(0, (d - l) - fila.w * s)
@@ -367,16 +437,7 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     const r = p.righe = v.spezza(p.lw - v.bordo)
     p.lw = Math.min(p.lw, Math.ceil(Math.max(r.w, v.sotto) + v.bordo)); p.lm = Math.min(Math.ceil(Math.max(r.tronco ? v.intera : r.w, v.sotto) + v.bordo + 1), mezzo(p))
   }
-  // Anche il cartello di una squadra prende il posto che gli serve, finché ai lati non trova un gatto, una targhetta o un altro cartello.
-  for (const c of cartelli) {
-    c.intera = misuraCartello ? misuraCartello(c.g, c.n, s) : c.w
-    const cx = c.x + c.w / 2, y1 = c.y + 20 * s
-    let largo = Math.min(Math.max(c.intera, c.w), 2 * Math.min(cx - 4, W - 4 - cx))
-    const urta = (x, mezza, ya, yb) => { if (ya < y1 && yb > c.y) largo = Math.min(largo, Math.max(c.w, 2 * (Math.abs(x - cx) - mezza - 3 * s))) }
-    for (const o of cartelli) if (o !== c) urta(o.x + o.w / 2, Math.abs(o.x + o.w / 2 - cx) / 2, o.y, o.y + 20 * s)
-    for (const q of tutti) { urta(q.x, 34 * s, q.y - 66 * s, q.terra); urta(q.x, q.lw / 2, q.y + q.targa, q.y + q.targa + alta(q)); if (q.dw) urta(q.x + q.dx, q.dw / 2, q.y - 146 * s, q.y - 60 * s) }
-    c.x = cx - largo / 2; c.w = largo
-  }
+  appendi(cartelli, { s, W, tutti, alta, misura: misuraCartello })
   const luoghi = t.dati.luoghi.map(([che, x, y]) => ({ che, x: x * W, y: y * t.h - t.via })), por = SCENE[prima].porta[t.v]
   const vie = strade({ W, H, s, limiti: (y) => libero(t, y), cima: Math.min(su, ...luoghi.map((l) => l.y - 4 * s)), posti: tutti, arredi, cerchi })
   for (const q of tutti) q.strade = vie

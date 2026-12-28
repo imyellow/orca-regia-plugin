@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad', 'signs', 'side']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -50,7 +50,7 @@ function simula(scenario, caseBot, immagine) {
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad', 'signs', 'side'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -60,8 +60,10 @@ function simula(scenario, caseBot, immagine) {
   const squadra = scenario === 'user' ? ['Corallo', 'Loto'].map((nome, i) => ({
     nome, id: 'demo-' + i, bot: bot.slice(i * 3, i * 3 + 3).map(b => b.id), origine: 'manuale'
   })) : bot.length ? [{ id: 'demo', nome: 'Meridiana', bot: bot.map((b) => b.id), origine: 'auto' }] : []
+  // `signs`, `side`: the second bot is not in its Home chat but in one with a title.
+  const chatDi = i => i !== 1 ? '' : scenario === 'signs' ? 'Redraw every tide chart for small touch screens before the autumn release' : scenario === 'side' ? 'tide-charts-panel' : ''
   const casa = () => progetto('Bots', bot.map((b, i) => ({
-    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3, 4].includes(i)) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: null,
+    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3, 4].includes(i)) || (scenario === 'side' && i < 2) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: chatDi(i) ? 'orca_session_id:' + sessione(200 + i) : null,
     cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
   })))
   const voci = [], scelte = {}
@@ -115,6 +117,11 @@ function simula(scenario, caseBot, immagine) {
       })))
       // One bot with everyone it ever sent out: five at work, six just done, five at rest. And one agent of nobody.
       case 'squad': return [casa(), progetto('tide-atlas', [...serie(5, 0, 'al lavoro'), ...serie(6, 5, 'finito'), ...serie(5, 11, 'fermo')]), progetto('观星手册', [agente(16, 'al lavoro', '校对星表')])]
+      // Every kind of sign: a bot in its Home chat, one in a chat with a long title, a leader that is not a bot, nobody leading.
+      case 'signs': return [casa(), progetto('tide-atlas', serie(3, 0, 'al lavoro')), progetto('harbor-web', serie(2, 3, 'al lavoro')),
+        progetto('观星手册', serie(3, 5, 'al lavoro')), progetto('lantern-docs', serie(2, 8, 'finito'))]
+      // Two bots at work side by side, their agents resting out of sight: a short sign, and a title of 17 letters with its count.
+      case 'side': return [casa(), progetto('lantern_notes', serie(1, 20, 'fermo')), progetto('tide-charts-panel', serie(1, 21, 'fermo')), progetto('观星手册', serie(3, 1, 'fermo'))]
       case 'empty': return [progetto('Archivio', [])]
       case 'one': return [progetto('Faro', [agente(0, 'al lavoro')])]
       case 'many': {
@@ -199,6 +206,8 @@ function simula(scenario, caseBot, immagine) {
     if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
     if (scenario === 'squad') return i < 16 ? sessione(100) : null
+    if (scenario === 'signs') return i < 3 ? sessione(100) : i < 5 ? sessione(201) : i === 6 || i === 7 ? sessione(5) : null
+    if (scenario === 'side') return i === 20 ? sessione(100) : i === 21 ? sessione(201) : null
     if (scenario === 'titles') return i < 5 ? sessione(100) : i > 6 && i < 11 ? sessione(6) : null
     if (!ricco && !['many', 'live', 'titlescrowd'].includes(scenario)) return null
     // Include a malformed cycle alongside a real two-level dispatch.
@@ -211,7 +220,7 @@ function simula(scenario, caseBot, immagine) {
   }
   function extra() {
     const agenti = progetti().flatMap(p => p.agenti).map(a => {
-      const i = a.bot ? 100 + bot.findIndex(b => b.nome === a.nome) : Number(a.terminale.slice(11))
+      const n = bot.findIndex(b => b.nome === a.nome), i = a.bot ? (chatDi(n) ? 200 : 100) + n : Number(a.terminale.slice(11))
       const id = sessione(i)
       const aiutanti = a.sub.map((sub, j) => ({
         id: id + '-helper-' + j, tipo: 'agente', nome: sub.cosa, modello: sub.modello,
@@ -233,7 +242,7 @@ function simula(scenario, caseBot, immagine) {
       const attivo = a.stato === 'al lavoro', finito = a.stato === 'finito', errore = a.stato === 'errore'
       const fine = finito || errore || veglia ? inizio - 5000 : null
       return {
-        sessione: id, capo: capoDi(i), aiutanti, chiavi: [a.terminale || id, 'orca_session_id:' + id], modello: a.modello, sforzo: a.sforzo,
+        sessione: id, chat: a.bot ? chatDi(n) || a.nome : a.nome, capo: capoDi(i), aiutanti, chiavi: [a.terminale || id, 'orca_session_id:' + id], modello: a.modello, sforzo: a.sforzo,
         contesto: a.contesto, richiesta: leggimi ? richieste[a.nome] || 'Carry on with ' + a.nome.toLowerCase() : a.nome, strumento: attivo && !veglia ? { nome: 'Read', cosa: 'catalogue.csv' } : null,
         turno: a.stato === 'fermo' ? null : { da: a.da, fine, esito: finito || veglia ? 'riuscito' : errore ? 'fallito' : 'corso' },
         nonLetto: finito || errore, domande, risponde: true,

@@ -15,6 +15,8 @@ type Domanda = {
 }
 type ExtraAgente = {
   capo: string | null
+  /** The title of its chat, as in Orca's sidebar; a bot's Home chat has the name of the bot here. */
+  chat: string
   aiutanti: { id: string; tipo: 'agente' | 'comando'; nome: string; modello: string; stato: 'lavoro' | 'finito'; da: number | null }[]
   sessione: string; chiavi: string[]; modello: string; sforzo: string; contesto: number | null; richiesta: string
   strumento: { nome: string; cosa: string } | null; turno: Turno | null; nonLetto: boolean
@@ -357,7 +359,7 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
     const pr = w.linkedPR, attivo = (g.state || a?.state) === 'working'
     const richiesta = g.botLatestRequest?.from === 'person' ? g.botLatestRequest.text : !w.bot && !g.botLatestRequest && g.prompt
     tutti.set(sessione, {
-      capo: null, aiutanti: aiutanti(g.children, ora, sigle),
+      capo: null, chat: riga(g.conversationName || a?.title, 200), aiutanti: aiutanti(g.children, ora, sigle),
       sessione, chiavi: [...chiavi], modello: str(g.model || a?.model), sforzo: str(g.effort || a?.effort),
       contesto: null, richiesta: riga(richiesta, 300), nonLetto: g.activity?.unread === true,
       strumento: attivo && str(g.toolName) ? { nome: g.toolName, cosa: riga(g.toolInput, 120) } : null,

@@ -306,7 +306,10 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa, coda) {
   const da = turno?.esito === 'corso' && inizio !== null ? inizio : Number.isFinite(a.da) ? a.da : attesaDa ?? (Number.isFinite(riferimento) && Number.isFinite(a.daSecondi) ? riferimento - a.daSecondi * 1000 : null)
   return {
     chiave, nome, breve: breveDi(nome, server), titolo: breveDi(nome, server, 96), bot: Boolean(a.bot), botId, stato, anche,
-    capo: stringa(e?.capo) || null, aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
+    capo: stringa(e?.capo) || null,
+    // Of a bot, the chat its cat stands for: its Home (`casa`), or one with a title.
+    casa: Boolean(a.bot && stringa(e?.sessione) && stringa(b?.chatHome?.id).replace(/^(?:chat|orca_session_id):/, '') === e.sessione), chat: a.bot ? stringa(e?.chat) : '',
+    aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
     sotto: 0, attivita: 'lavora', domandaBreve: tronca(domanda, 60),
     mestiere: mestiereDi(a), fa: tronca((stato === 'aspetta' && domanda) || testo, 90), testo, domanda, da,
     agente: stringa(a.agente), modello: stringa(a.modello) || stringa(e?.modello), sforzo: stringa(a.sforzo) || stringa(e?.sforzo),
@@ -586,6 +589,7 @@ function squadre(progetti, scelti, bot, ripiego) {
   const sessioni = new Map(), padri = new Map(), origine = new Map()
   for (const p of progetti) for (const a of p.attori) {
     origine.set(a, p.nome)
+    a.dove = p.nome
     if (a.sessione) sessioni.set(a.sessione, sessioni.has(a.sessione) ? null : a)
     if (!ripiego || !a.bot) continue
     for (const f of lista(bot.get(a.nome.toLowerCase())?.figli)) {

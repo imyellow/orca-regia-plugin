@@ -151,7 +151,7 @@ export class Gilda {
     // La scheda conosce tutti; in scena va solo chi conta adesso.
     const vista = recenti(s)
     this.s = { ...s, conti: vista.conti, nascosti: vista.nascosti }
-    this.attori = new Map(s.gruppi.flatMap((g) => [g.capo, ...g.attori].filter(Boolean).map((a) => [a.chiave, Object.assign(a, { dove: g.nome })])))
+    this.attori = new Map(s.gruppi.flatMap((g) => [g.capo, ...g.attori].filter(Boolean).map((a) => [a.chiave, Object.assign(a, { dove: this.doveDi(g, a) })])))
     this.intesta()
     this.bacheca.mostra(s.richieste, { lingua: this.lingua, ora, attori: this.attori, mandate: s.mandate })
     const fermo = this.calmo.matches || Boolean(this.q.fermo)
@@ -160,7 +160,7 @@ export class Gilda {
     if (!this.attori.size) { this.libro.chiudi(); this.scrivi('nessuno'); this.teatro?.mostra([]); return }
     this.scrivi('')
     try {
-      this.teatro ??= new Teatro(el('div', '', this.palco), { targa: (a, spezzato) => this.targa(a, spezzato), cartello: (g, n) => this.cartello(g, n), scegli: (k) => this.scegli(k), visibile: () => Math.max(420, innerHeight - this.sopra() - this.testa.offsetHeight - this.sotto()) })
+      this.teatro ??= new Teatro(el('div', '', this.palco), { targa: (a, spezzato) => this.targa(a, spezzato), cartello: (g, n, forma) => this.cartello(g, n, forma), scegli: (k) => this.scegli(k), visibile: () => Math.max(420, innerHeight - this.sopra() - this.testa.offsetHeight - this.sotto()) })
     } catch (err) { console.error('[gilda]', err); this.guasto = 'webgl'; this.scrivi('errore'); return }
     const t = this.teatro
     t.fermo = fermo; t.filtro = this.filtro || null; t.scenaScelta = this.scenaScelta
@@ -243,9 +243,27 @@ export class Gilda {
       dice: [a.nome, `${T.libro.sub}${padre ? ' · ' + padre : ''}`, T.stati[a.stato] + (quanto ? ' · ' + quanto : ''), a.modello].filter(Boolean).join('\n')
     }
   }
-  cartello(g, n) {
-    const conto = n ? this.T.alLavoro(n) : ''
-    return { righe: { nome: g.nome, conto, corona: Boolean(g.capo) }, html: `<span>${g.capo ? '<u class="g-corona"></u>' : ''}<b>${e(g.nome)}</b>${conto ? `<i>${e(conto)}</i>` : ''}</span>` }
+  /** The chat a bot leads its squad from, by the name it has in Orca's sidebar. Empty: not known. */
+  chatDi(a) { return a.casa ? this.T.chatCasa : a.chat }
+  /** The name of a squad: of a bot, its chat; of anybody else, or of nobody, the project. */
+  insegna(g) { return g.capo?.bot ? this.chatDi(g.capo) || g.capo.breve || g.capo.nome : g.nome }
+  /** Where somebody is, in the details. In the squad of a bot: the bot in its chat, the others in the project they work in. */
+  doveDi(g, a) {
+    if (!g.capo?.bot) return g.nome
+    if (a !== g.capo) return a.dove
+    const chat = this.chatDi(a)
+    return chat === a.nome ? '' : chat
+  }
+  /** `forma`: the two lines the hall decided on (palco.js), when the sign has no room for one: `righe` of the title, or the count below it. */
+  cartello(g, n, forma) {
+    const nome = this.insegna(g), conto = n ? this.T.alLavoro(n) : ''
+    const corona = g.capo ? '<u class="g-corona"></u>' : '', quanti = conto ? `<i>${e(conto)}</i>` : ''
+    const [prima, seconda] = forma?.righe || []
+    return {
+      // The room of the count is always kept, as wide as its digits can be: the sign stays still when it comes and goes.
+      righe: { nome, conto: this.T.alLavoro(Number('8'.repeat(String(n || 1).length))), corona: Boolean(g.capo) },
+      html: forma ? `<span class="g-doppio"><em>${corona}<b>${e(prima)}</b></em>${forma.unione}<em>${seconda ? `<b>${e(seconda)}</b>` : ''}${quanti}</em></span>` : `<span>${corona}<b>${e(nome)}</b>${quanti}</span>`
+    }
   }
 
   async caricaFoto() {

@@ -113,7 +113,7 @@ test('an actor keeps its metadata and a clean detail separately from the questio
   assert.deepEqual(r, {
     chiave: 'Porto/Research/', nome: 'Research', breve: 'Research', titolo: 'Research', bot: false, botId: null,
     stato: 'aspetta', anche: true, mestiere: 'ricerca', fa: 'Go?', testo: '星'.repeat(599) + '…',
-    capo: null, aiutanti: [], sotto: 0, attivita: 'lavora', domandaBreve: 'Go?',
+    capo: null, casa: false, chat: '', dove: 'Porto', aiutanti: [], sotto: 0, attivita: 'lavora', domandaBreve: 'Go?',
     domanda: 'Go?', da: 0, agente: 'Codex', modello: 'demo', sforzo: 'high', contestoPct: 0,
     sub: 3, ruolo: 'worker', scheda: 'A', inSfondo: true, server: 'Nord', apri: null,
     foto: null, seme: r.seme, personaggio: r.personaggio, variante: r.variante, contesto: null,
@@ -983,6 +983,59 @@ test('a cross-project tree has one leader, all descendants, a majority name and 
   assert.ok(differenze(r, null).usciti.includes(g.capo))
 })
 
+/** The view of the hall without a page: what it writes on the signs and in the details. */
+const vista = (lingua: string, campi: Campi = {}): any => Object.assign(Object.create(Gilda.prototype), { T: testo(lingua), s: { richieste: [] }, foto: new Map(), attori: new Map(), ...campi })
+
+test('the worker tells the title of each chat as Orca shows it, from the listing or from the workspace', async () => {
+  const lungo = 'Redraw every tide chart  for small screens '.repeat(3).trim()
+  const { extra } = worker(async args => args[0] === 'agent' ? { agents: [{ ...chat, title: 'From the list' }, { orcaSessionId: altro, title: 'Old title' }] }
+    : args[1] === 'ps' ? { worktrees: [{ agents: [{ orcaSessionId: altro, conversationName: 'New title', taskTitle: 'A task' }, { orcaSessionId: 'long', conversationName: lungo }, { orcaSessionId: 'none' }] }] } : {})
+  assert.deepEqual(Object.fromEntries((await extra()).agenti.map((a: any) => [a.sessione, a.chat])), { [altro]: 'New title', long: lungo.replace(/\s+/g, ' '), none: '', [id]: 'From the list' })
+})
+
+test('the sign of a squad names the chat of the bot that leads it, and the project only when no bot does', () => {
+  const lavori = [terminale('w1'), terminale('w2')]
+  const nome = (lingua: string, capo: Campi, b: Campi, e: Campi) => {
+    const q = { bot: [{ ...bot, ...b }], progetti: [progetto('Bots', [{ ...avatar, ...capo }]), progetto('tide-atlas', lavori)] }
+    const { gruppi } = scena(q, { extra: { agenti: [{ sessione: 'home', chiavi: ['orca_session_id:home'], chat: 'Vela' }, { sessione: 'other', chiavi: ['orca_session_id:other'], chat: 'Tide <charts>' }, ...lavori.map(a => ({ sessione: a.terminale, capo: 'home' }))].map(x => ({ ...x, ...(x.sessione === e.di ? e : {}), ...('capo' in x ? { capo: e.di ?? 'home' } : {}) })) } })
+    const g = gruppi.find(g => g.capo)!, c = vista(lingua).cartello(g, 2)
+    assert.ok(c.html.includes('g-corona') && c.html.includes(testo(lingua).alLavoro(2)))
+    assert.ok(!c.html.includes('<charts>'))
+    return c.righe.nome
+  }
+  const casa = { chatHome: { id: 'home' } }, qui = { terminale: 'orca_session_id:home' }, altra = { terminale: 'orca_session_id:other' }
+  assert.equal(nome('en', qui, casa, { di: 'home' }), 'Home Chat')
+  assert.equal(nome('zh-CN', qui, casa, { di: 'home' }), '主聊天')
+  assert.equal(nome('zh-CN', {}, { chatHome: { id: 'home' } }, { di: 'home' }), '主聊天', 'known only by its Home')
+  assert.equal(nome('zh-CN', altra, casa, { di: 'other' }), 'Tide <charts>')
+  assert.equal(nome('en', altra, casa, { di: 'other', chat: 'Renamed' }), 'Renamed')
+  assert.equal(nome('en', altra, casa, { di: 'other', chat: '' }), 'Vela', 'no title')
+  assert.equal(nome('en', altra, casa, { di: 'other', chat: undefined }), 'Vela', 'a worker of before')
+  assert.equal(nome('en', qui, {}, { di: 'home' }), 'Vela', 'which chat is the Home is not known yet')
+  // Without the Guild's own reading there is no chat at all; and a leader that is not a bot, or nobody, keeps the project.
+  const vecchio = scena(quadro([avatar, terminale('x')], { bot: [{ ...bot, figli: [{ chiave: 't:x' }] }] })).gruppi[0]
+  assert.equal(vista('en').cartello(vecchio, 1).righe.nome, 'Vela')
+  const s = scena(quadro([terminale('a'), terminale('b'), terminale('c')]), { extra: { agenti: [{ sessione: 'a', chat: 'A chat' }, { sessione: 'b', capo: 'a' }, { sessione: 'c' }] } })
+  assert.deepEqual(s.gruppi.map(g => vista('en').cartello(g, 0).righe.nome), ['Porto', 'Porto'])
+})
+
+test('a chat with a new title changes the sign and the details of its bot only: same squads, same order, same seats', () => {
+  const lavori = ['w1', 'w2'].map(t => terminale(t)), altri = ['z1', 'z2'].map(t => terminale(t))
+  const q = { bot: [{ ...bot, chatHome: { id: 'home' } }, { id: 'b2', nome: 'Alba', chatHome: { id: 'alba' } }], progetti: [progetto('Bots', [{ ...avatar, terminale: 'other' }, { nome: 'Alba', bot: true }]), progetto('mare', lavori), progetto('costa', altri)] }
+  const legge = (chat: string) => {
+    const s = scena(q, { extra: { agenti: [{ sessione: 'other', chat }, { sessione: 'alba', chat: 'Alba' }, ...lavori.map(a => ({ sessione: a.terminale, capo: 'other' })), ...altri.map(a => ({ sessione: a.terminale, capo: 'alba' }))] } })
+    const g = vista('en'), posti = disponi({ gruppi: s.gruppi.map((x: any) => g.conPiccoli(x)), W: 900, alt: 760, misura: () => 80, misuraCartello: (x: any, n: number) => g.cartello(x, n).righe.nome.length * 9 }).posti
+    const dove = Object.fromEntries(s.gruppi.flatMap((x: any) => [x.capo, ...x.attori].map((a: any) => [a.nome, g.doveDi(x, a)])))
+    return { gruppi: s.gruppi.map((x: any) => [x.id, x.attori.map((a: any) => a.chiave)]), posti: [...posti].map(([k, p]: any) => [k, p.x, p.y]), dove, nomi: s.gruppi.map((x: any) => g.cartello(x, 0).righe.nome).sort() }
+  }
+  const a = legge('Aaa'), z = legge('Zzz, a much longer title than the one it had before')
+  assert.deepEqual([a.gruppi, a.posti], [z.gruppi, z.posti])
+  assert.deepEqual([a.nomi, z.nomi], [['Aaa', 'Home Chat'], ['Home Chat', 'Zzz, a much longer title than the one it had before']])
+  // In the details a bot that leads has the name of its sign, the others the project they work in; a bot's name is not said twice.
+  assert.deepEqual(a.dove, { Vela: 'Aaa', w1: 'mare', w2: 'mare', Alba: 'Home Chat', z1: 'costa', z2: 'costa' })
+  assert.equal(legge('Vela').dove.Vela, '')
+})
+
 test('cycles, self references and missing parents are detached while valid branches remain', () => {
   const agenti = ['a', 'b', 'c', 'd', 'e', 'f'].map(t => terminale(t))
   const extra = { agenti: ['b', 'c', 'a', 'd', 'missing', 'b'].map((capo, i) => ({ sessione: agenti[i].terminale, capo })) }
@@ -1293,6 +1346,83 @@ test('with room a title up to 52 columns is whole on two lines, a short one stay
     const colonne = [...t].reduce((n, c) => n + (c.codePointAt(0)! > 0x2e80 ? 2 : 1), 0)
     if (q.righe && colonne <= 52) assert.equal(q.righe.tronco, false, `${t} ${W}`)
     if (colonne > 60) assert.equal(q.righe.tronco, true, `${t} ${W}`)
+  }
+})
+
+/** The signs measured by the hall itself, with letters of a known width. `insegne`: the title of each group. */
+const conInsegne = (insegne: Record<string, string>, lingua = 'zh-CN') => {
+  const metro = { font: '', measureText: (t: string) => ({ width: largoDi(parseFloat(metro.font.split(' ')[1]))(t) }) }
+  const g: any = Object.assign(Object.create(Gilda.prototype), { T: testo(lingua) })
+  const teatro: any = Object.assign(Object.create(Teatro.prototype), { metro, misure: new Map(), titoli: new Map(), stileCartello: { fontFamily: 'x', getPropertyValue: () => 'x' }, cartello: (x: any, n: number, f: any) => g.cartello({ ...x, nome: insegne[x.id] }, n, f) })
+  return (x: any, n: number, s: number) => teatro.misuraCartello(x, n, s)
+}
+const altoCartello = (c: any, s: number) => (c.righe ? 34 : 20) * s
+/** A sign stays on the floor, over its own squad, and off every other sign, cat, desk, icon, nameplate and question. */
+const controllaCartelli = (p: any, dove: string) => {
+  const s = p.s, tocca = (a: number[], b: number[]) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 0.5 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 0.5
+  const quadri = p.cartelli.map((c: any) => [c.x, c.y, c.x + c.w, c.y + altoCartello(c, s)])
+  p.cartelli.forEach((c: any, i: number) => {
+    const r = quadri[i], chi = `${dove} ${c.g.id}`
+    assert.ok(r[0] >= 3.9 && r[2] <= p.W - 3.9, chi + ' outside')
+    for (let j = 0; j < i; j++) assert.ok(!tocca(r, quadri[j]), `${chi} on the sign of ${p.cartelli[j].g.id}`)
+    for (const q of p.posti.values()) {
+      const [m, su] = q.tipo === 'terra' ? [12, 40] : [16, q.tipo === 'sedia' ? 60 : 66]
+      assert.ok(!tocca(r, [q.x - m * s, q.y - su * s, q.x + m * s, q.y]), `${chi} on the cat ${q.a.chiave}`)
+      if (q.tipo === 'banco' || q.tipo === 'tavola') assert.ok(!tocca(r, [q.x - (q.tipo === 'tavola' ? 62 : 43) * s, q.y, q.x + (q.tipo === 'tavola' ? 62 : 43) * s, q.terra]), `${chi} on the desk of ${q.a.chiave}`)
+      assert.ok(!tocca(r, [q.x - q.lw / 2, q.y + q.targa, q.x + q.lw / 2, q.y + q.targa + altaTarga(q.tipo, q.righe ? 2 : 1, s)]), `${chi} on the nameplate of ${q.a.chiave}`)
+      if (q.dw) assert.ok(!tocca(r, [q.x + q.dx - q.dw / 2, q.y - 140 * s, q.x + q.dx + q.dw / 2, q.y - 80 * s]), `${chi} on the question of ${q.a.chiave}`)
+    }
+// The leader is not always in the middle of its squad: the sign is over the squad, wherever the leader sits.
+    const suoi = [c.g.capo, ...c.g.attori].map((a: any) => a && p.posti.get(a.chiave)).filter((q: any) => q && q.tipo !== 'sedia').map((q: any) => q.x), x = c.x + c.w / 2
+    assert.ok(x > Math.min(...suoi) - 60 * s && x < Math.max(...suoi) + 60 * s, chi + ' away from its squad')
+  })
+}
+const soli = (...stati: string[]) => stati.map((stato, i) => ({ id: 'g' + i, nome: 'P', capo: persona('capo' + i, stato), attori: [] as any[] }))
+const PANNELLO = 'tide-charts-panel'
+
+test('two small squads side by side: a title of 17 letters with its count is whole, next to a short one', () => {
+  for (const lingua of ['zh-CN', 'en']) for (const nomi of [{ g0: 'lantern_notes', g1: PANNELLO }, { g0: PANNELLO, g1: '主聊天' }, { g0: '主聊天', g1: PANNELLO }]) for (const W of [420, 440, 480, 560, 620, 900]) {
+    const p: any = disponi({ gruppi: soli('lavoro', 'lavoro'), W, alt: 300, misura: () => 60, misuraCartello: conInsegne(nomi, lingua) }), dove = `${lingua} ${W} ${Object.values(nomi)}`
+    controllaCartelli(p, dove)
+    assert.deepEqual(p.cartelli.map((c: any) => c.fila), [0, 0], dove + ': side by side')
+    for (const c of p.cartelli) assert.deepEqual([Boolean(c.righe), c.tronco], [false, false], `${dove}: ${c.g.id} ${c.w}`)
+  }
+})
+
+test('a sign takes what its neighbour leaves, moves only when it must, and goes on two lines before it loses a letter', () => {
+  const uno = (nomi: Record<string, string>, W = 420, n = Object.keys(nomi).length) => { const p: any = disponi({ gruppi: soli(...Array(n).fill('lavoro')), W, alt: 300, misura: () => 60, misuraCartello: conInsegne(nomi) }); assert.ok(p.cartelli.every((c: any) => c.fila === 0), 'side by side'); controllaCartelli(p, W + ' ' + Object.values(nomi)); return p }
+  const centro = (p: any, i: number) => { const c = p.cartelli.find((c: any) => c.g.id === 'g' + i); return Math.abs(c.x + c.w / 2 - p.posti.get('capo' + i).x) }
+  // Both short: each one in the middle of its squad.
+  const corti = uno({ g0: '主聊天', g1: 'tide' })
+  assert.ok(centro(corti, 0) < 1 && centro(corti, 1) < 1)
+  // Long on both sides, and three in a row: whole, on two lines.
+  for (const [nomi, W] of [[{ g0: '为潮汐图表增加深色模式配色方案', g1: '核对北极星目录里的重复项与缺页' }, 420], [{ g0: 'Redraw the tide chart legend', g1: 'Move the lighthouse archives' }, 420], [{ g0: 'Redraw the tide chart legend', g1: '整理潮汐观测站记录与照片', g2: 'Move the lighthouse archives' }, 700]] as [Record<string, string>, number][]) {
+    const p = uno(nomi, W)
+    assert.ok(p.cartelli.some((c: any) => c.righe), JSON.stringify(nomi))
+    for (const c of p.cartelli) assert.equal(c.tronco, false, `${nomi[c.g.id]} ${c.w}`)
+  }
+  // Longer than two lines can hold: cut at the end of the second one, with most of it still there.
+  const lungo = 'Redraw every tide chart for small touch screens before the autumn release', p = uno({ g0: lungo, g1: lungo })
+  for (const c of p.cartelli) { assert.equal(c.tronco, true); assert.ok(c.righe.righe[0].length >= 10, c.righe.righe[0]); assert.ok(c.w >= 120) }
+  // The same title alone in a wide hall is on one line.
+  assert.deepEqual(uno({ g0: lungo }, 1200).cartelli.map((c: any) => [Boolean(c.righe), c.tronco]), [[false, false]])
+})
+
+test('no sign ever touches anything, in halls of any shape, with titles of any length', () => {
+  for (const prima of NOMI_SCENE) for (const [nome, gruppi] of Object.entries(sale())) for (const W of [330, 420, 620, 900, 1200, 1920]) for (const passo of [1, 5]) {
+    const nomi = Object.fromEntries(gruppi.map((g, i) => [g.id, TITOLI[(i * passo) % TITOLI.length]])), dove = `${prima} ${nome} ${W} ${passo}`
+    const p: any = disponi({ gruppi, W, alt: 760, prima, misura: conTitoli(i => TITOLI[(i * 5) % TITOLI.length]), misuraCartello: conInsegne(nomi) })
+    controlla(p, dove)
+    controllaCartelli(p, dove)
+  }
+})
+
+test('a count that comes and goes moves no sign', () => {
+  const nomi = { g0: 'Redraw the tide chart legend', g1: PANNELLO }
+  for (const W of [420, 900]) {
+    const come = (...stati: string[]) => disponi({ gruppi: soli(...stati), W, alt: 300, misura: () => 60, misuraCartello: conInsegne(nomi) }).cartelli.map((c: any) => [c.g.id, c.x, c.y, c.w, c.righe?.righe])
+    assert.deepEqual(come('finito', 'finito'), come('lavoro', 'finito'))
+    assert.deepEqual(come('lavoro', 'lavoro'), come('lavoro', 'finito'))
   }
 })
 

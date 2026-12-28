@@ -19,6 +19,8 @@ export const TESTI = {
     fa: (ms) => (ms < MIN ? 'just now' : durataEn(ms) + ' ago'),
     motivi: { CLI: 'Orca did not take it. Nothing was sent.', sessione: 'This chat cannot take messages right now.', input: 'This text cannot be sent: it is empty, too long, or starts with “--”.' },
     nascosti: (n) => `${molti(n, 'older one is', 'older ones are')} not shown`,
+    // What Orca itself calls it, in both languages.
+    chatCasa: 'Home Chat',
     parola: 'Question', alLavoro: (n) => `${n} working`, nonApre: 'Orca could not open this chat.', nonCopia: 'It could not be copied.',
     vista: { nome: 'Office view', classica: 'Classic', gilda: 'Guild' },
     scene: { nome: 'Scene', taverna: 'Tavern', piazza: 'Square', biblio: 'Library' },
@@ -86,6 +88,7 @@ export const TESTI = {
     fa: (ms) => (ms < MIN ? '刚刚' : durataZh(ms) + '前'),
     motivi: { CLI: 'Orca 没有接受，内容没有发送。', sessione: '这个聊天现在无法接收消息。', input: '这段内容无法发送：为空、太长，或以“--”开头。' },
     nascosti: (n) => `另有 ${n} 个较早的没有显示`,
+    chatCasa: '主聊天',
     parola: '问题', alLavoro: (n) => `${n} 工作中`, nonApre: 'Orca 无法打开这个聊天。', nonCopia: '无法复制。',
     vista: { nome: '办公室视图', classica: '经典', gilda: '公会' },
     scene: { nome: '场景', taverna: '酒馆大厅', piazza: '村庄广场', biblio: '月光图书馆' },
