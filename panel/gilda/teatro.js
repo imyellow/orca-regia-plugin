@@ -121,8 +121,8 @@ export class Teatro {
     const p = d.personaggio % GATTI, v = d.variante || 0
     return mosse ? this.trama(`m${p}/${v}`, () => gatto(p, v, 'mosse')) : this.trama(`g${p}/${v}`, () => gatto(p, v))
   }
-  /** `tutti`: every agent there is, by key, also those at rest that have no place in the hall. */
-  mostra(gruppi, tutti) { this.gruppi = gruppi; this.tutti = tutti; this.ridisponi(false) }
+  /** `tutti`: every agent there is, by key, also those that have no place in the hall. `dalVivo`: who leaves, leaves now, in front of the person. */
+  mostra(gruppi, tutti, dalVivo) { this.gruppi = gruppi; this.tutti = tutti; this.dalVivo = dalVivo; this.ridisponi(false) }
   scena(nome) { if (SCENE[nome] && nome !== this.scenaScelta) { this.scenaScelta = nome; this.vita.cambia(); this.ridisponi(true) } }
   /** Una risposta appena mandata a qualcuno: la colomba gliela porta. */
   posta(chiave) { const a = this.attori.get(chiave); if (a && !this.fermo) this.vita.colomba(a) }
@@ -163,9 +163,10 @@ export class Teatro {
     // Chi se ne stava già andando trova la strada tra i tavoli nuovi.
     for (const [k, a] of this.attori) if (!vivi.has(k) && a.esce && a.fila.length) { a.posto = { ...a.posto, strade: p.strade }; a.fila = a.strada(p.porta) }
     for (const [k, a] of this.attori) if (!vivi.has(k) && !a.esce) {
-      if (this.fermo) { this.togli(k); continue }
+      const chi = this.tutti?.get(k)
+      if (this.fermo || (chi && !this.dalVivo)) { this.togli(k); continue }
       if (a.d.piccolo) this.vita.scoppio(a.x, a.y - 22 * p.s, 14, [[1, 0.85, 0.5], [1, 1, 0.9]], 50, p.s)
-      a.esci(p.porta, this.tutti?.has(k))
+      a.esci(p.porta, chi && !chi.partito)
     }
     // Le immagini si chiedono subito, senza aspettare il primo quadro: appena la pagina si vede, la scena c'è.
     for (const n of new Set([...p.strati.map((z) => z.nome), 'banchi', 'arredi', 'tavole', 'emo', 'vita', 'cerchio'])) this.trama(n, () => immagine(n))

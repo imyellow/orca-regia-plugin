@@ -4,6 +4,15 @@ export const MESTIERI = Object.freeze([
   'disegno', 'testi', 'soldi', 'piano', 'posta', 'riparo', 'generico'
 ])
 
+const MINUTO = 60000
+/**
+ * How long who has ended stays in the hall, counted from its end, and how many at most. With hundreds of agents a day
+ * nobody opens every chat: nothing here waits for a chat to be opened. `errore`: a worker of a bot that failed (the bot
+ * gets its report); `erroreSolo`: a failed chat with no bot above it, so one of the night is still there in the morning.
+ * `folla`: of those done, the latest of each squad; `riposo`: of those at rest, the latest of all.
+ */
+export const RESTA = Object.freeze({ finito: 10 * MINUTO, errore: 60 * MINUTO, erroreSolo: 24 * 60 * MINUTO, folla: 6, riposo: 3 })
+
 const stringa = (s) => typeof s === 'string' ? s : ''
 const lista = (v) => Array.isArray(v) ? v : []
 const record = (v) => v && typeof v === 'object' && !Array.isArray(v)
@@ -177,12 +186,15 @@ function preferito(chiavi, volti, q) {
 }
 
 // Only the people present compete for colours. Absent people keep their
-// assignments for a week, without influencing the next allocation.
+// assignments for a week, or for as long as Orca lists them (`noti`), without
+// influencing the next allocation. At most 400 are kept, the latest seen; those
+// picked by hand, the bots and whoever is present are never dropped.
 export function assegna(volti, chiavi, opzioni = {}) {
   const ora = numero(opzioni?.ora) ?? 0
-  const presenti = new Set(lista(chiavi).filter(stringa).sort())
+  const presenti = new Set(lista(chiavi).filter(stringa).sort()), noti = new Set(opzioni?.noti)
+  const fisso = (k, f) => f.mio === true || k.startsWith('bot:')
   const tutti = new Map(Object.entries(record(volti) ? volti : {}).filter(([k, f]) =>
-    k && voltoValido(f) && (f.mio === true || ora - f.visto < 7 * 86400000)))
+    k && voltoValido(f) && (fisso(k, f) || noti.has(k) || ora - f.visto < 7 * 86400000)))
   const speciale = preferito([...presenti], Object.fromEntries(tutti), opzioni?.q ?? opzioni)
   const usi = comuni.map(() => 0), colori = usi.map(() => Array(6).fill(0))
   const meno = (v, seme) => {
@@ -218,8 +230,10 @@ export function assegna(volti, chiavi, opzioni = {}) {
   }
   // Migrate old cached entries too, without consuming a present actor's colour.
   for (const [k, f] of tutti) if (f.p === PICCOLO) tutti.set(k, { ...f, p: comuni[hash(k) % comuni.length] })
+  let n = 0
   return Object.fromEntries([...tutti].sort(([a, x], [b, y]) =>
-    Number(presenti.has(b)) - Number(presenti.has(a)) || y.visto - x.visto || confronta(a, b)).slice(0, 400))
+    Number(presenti.has(b)) - Number(presenti.has(a)) || y.visto - x.visto || confronta(a, b))
+    .filter(([k, f]) => fisso(k, f) || n++ < 400 || presenti.has(k)))
 }
 
 function indiceExtra(extra) {
@@ -249,14 +263,15 @@ const stimato = (a) => numero(a.da) === null && numero(a.daSecondi) !== null
 /**
  * What one snapshot does not say about the one before: who is who, and when a wait began. `prima` is what this returned
  * last time. Without a terminal an agent is known by its title: when the title changes, it keeps the key it had. A wait
- * known only by its seconds keeps the start worked out first, until the seconds go back: then it is another wait.
+ * known only by its seconds keeps the start worked out first, until the seconds go back: then it is another wait. So does
+ * the end of who has stopped, or the time left in the hall would waver.
  */
 export function continuita(prima = new Map(), q, extra) {
   const trova = indiceExtra(extra), ora = new Map()
   for (const p of lista(q?.progetti).filter(record)) for (const a of lista(p.agenti).filter(record)) {
     const k = chiaveAttore(a, p.nome), senza = !a.bot && !stringa(a.terminale)
     if (!ora.has(k)) ora.set(k, {
-      chiave: k, sessione: senza ? stringa(trova(a)?.sessione) : '', da: null, secondi: a.stato === 'aspetta te' && stimato(a) ? a.daSecondi : null,
+      chiave: k, sessione: senza ? stringa(trova(a)?.sessione) : '', da: null, stato: a.stato, secondi: a.stato !== 'al lavoro' && stimato(a) ? a.daSecondi : null,
       posto: senza && stringa(a.cartella) ? JSON.stringify([p.nome, a.cartella, a.agente, a.server]) : ''
     })
   }
@@ -274,7 +289,7 @@ export function continuita(prima = new Map(), q, extra) {
   const prese = new Set()
   for (const [x, v] of era) {
     x.chiave = v.chiave; x.sessione ||= v.sessione
-    if (x.secondi !== null && v.secondi !== null && x.secondi >= v.secondi) x.da = v.da
+    if (x.stato === v.stato && x.secondi !== null && v.secondi !== null && x.secondi >= v.secondi) x.da = v.da
     prese.add(x.chiave)
   }
   for (const x of ora.values()) {
@@ -296,7 +311,8 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa, coda) {
   const seme = hash(chiave), voltoOk = voltoValido(volto)
   const anche = insieme(a, b, sub, coda)
   let stato = anche ? 'aspetta' : stati.get(a.stato) || 'riposo'
-  if (e?.nonLetto && turno?.esito === 'riuscito' && ['riposo', 'finito'].includes(stato)) stato = 'finito'
+  // Done, opened or not: for how long, `congeda` says.
+  if (turno?.esito === 'riuscito' && stato === 'riposo') stato = 'finito'
   if (e?.nonLetto && turno?.esito === 'fallito') stato = 'errore'
   if (lista(e?.domande).some(d => ['domanda', 'permesso', 'piano'].includes(d?.tipo)) ||
     lista(b?.item).some(coda.aspetta)) stato = 'aspetta'
@@ -310,7 +326,10 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa, coda) {
     // Of a bot, the chat its cat stands for: its Home (`casa`), or one with a title.
     casa: Boolean(a.bot && stringa(e?.sessione) && stringa(b?.chatHome?.id).replace(/^(?:chat|orca_session_id):/, '') === e.sessione), chat: a.bot ? stringa(e?.chat) : '',
     aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
-    sotto: 0, attivita: 'lavora', domandaBreve: tronca(domanda, 60),
+    sotto: 0, partito: false,
+    // When it stopped: the end of its turn, or else the start of the state it is in. Seconds count from the reading they came with.
+    cessato: fine ?? numero(a.da) ?? attesaDa ?? (numero(a.daSecondi) === null || numero(quando ?? ora) === null ? null : (quando ?? ora) - a.daSecondi * 1000),
+    attivita: 'lavora', domandaBreve: tronca(domanda, 60),
     mestiere: mestiereDi(a), fa: tronca((stato === 'aspetta' && domanda) || testo, 90), testo, domanda, da,
     agente: stringa(a.agente), modello: stringa(a.modello) || stringa(e?.modello), sforzo: stringa(a.sforzo) || stringa(e?.sforzo),
     contesto: numero(a.contesto) ?? numero(e?.contesto), richiesta: stringa(e?.richiesta),
@@ -379,7 +398,11 @@ export function scena(q, opzioni = {}) {
     return { id: nome + ':' + n, nome, capo: null, attori, botte: attori.some(a => a.bot), ...(da !== undefined && { da, posto }) }
   })
   const tutte = daFare(q, progettiVisibili, opzioni?.extra, stimati, coda, opzioni?.consegne)
-  const richieste = tutte.filter(r => r.mandata === null), mandate = tutte.filter(r => r.mandata !== null)
+  const gruppi = squadre(progettiVisibili, scelti, bot, !lista(opzioni?.extra?.agenti).length)
+  congeda(scelti, gruppi, ora, opzioni?.partiti)
+  // The card of an error goes with it.
+  const vale = r => { const a = r.tipo === 'errore' && scelti.get(r.chiave); return !a || (a.stato === 'errore' && !a.partito) }
+  const richieste = tutte.filter(r => r.mandata === null && vale(r)), mandate = tutte.filter(r => r.mandata !== null)
   for (const r of richieste.slice().reverse()) {
     const a = scelti.get(r.chiave)
     if (a) a.domandaBreve = r.breve
@@ -389,10 +412,9 @@ export function scena(q, opzioni = {}) {
     if (a.chiave === speciale) a.personaggio = ASSISTENTE
     else if (a.personaggio === ASSISTENTE && opzioni?.volti?.[a.chiave]?.mio !== true) a.personaggio = comuni[a.seme % comuni.length]
   }
-  const gruppi = squadre(progettiVisibili, scelti, bot, !lista(opzioni?.extra?.agenti).length)
   conti.tutti = scelti.size
   for (const a of scelti.values()) conti[a.stato]++
-  const attivo = a => sveglio(a) || a.attivita === 'veglia' || a.aiutanti.some(x => x.stato === 'lavoro')
+  const attivo = a => !a.partito && (sveglio(a) || a.attivita === 'veglia' || a.aiutanti.some(x => x.stato === 'lavoro'))
   const posto = g => (g.capo && attivo(g.capo)) || g.attori.some(attivo) ? (g.capo ? 0 : 1) : 2
   // With Orca's groups the rooms made out of one («Bots · <group>») follow the sidebar, as in the classic Office.
   const barra = record(q?.barra) ? (a, b) => confronta(a.da ?? a.nome, b.da ?? b.nome) || confronta(a.posto ?? Infinity, b.posto ?? Infinity) : () => 0
@@ -401,22 +423,82 @@ export function scena(q, opzioni = {}) {
 }
 
 /**
- * Chi si vede in scena: chi lavora, aspetta, ha un errore o ha appena finito, tutti; i bot, sempre; di chi riposa solo i
- * `max` più recenti. Un capo resta finché ha qualcuno intorno. `nascosti`: quanti riposano senza comparire.
+ * Lets go of those who ended long enough ago (`RESTA`): `partito` is who is not in the hall any more. A worker of a bot,
+ * at any depth, or a chat that failed leaves for good; any other chat that ended is at rest from then on. Whoever has
+ * something going on, itself or further down, stays, and so do the bots. `partiti`: who had already left, and when
+ * (`partenze`): only something that ended after that brings it back.
  */
-export function recenti(s, max = 3) {
+function congeda(scelti, gruppi, ora, partiti) {
+  const sopra = a => scelti.get(a.capo), occupati = new Set()
+  for (const a of scelti.values()) {
+    if (!['lavoro', 'aspetta'].includes(a.stato) && a.attivita !== 'veglia' && !a.sub && !a.aiutanti.length && !(a.stato === 'finito' && a.turno?.esito === 'corso')) continue
+    for (let x = a; x && !occupati.has(x); x = sopra(x)) occupati.add(x)
+  }
+  for (const a of scelti.values()) {
+    if (a.stato === 'lavoro' || a.stato === 'aspetta') continue
+    let delBot = sopra(a)
+    while (delBot && !delBot.bot) delBot = sopra(delBot)
+    const suo = Boolean(delBot && !a.bot), male = a.stato === 'errore' || a.turno?.esito === 'fallito'
+    // The error of a bot's worker whose chat was opened is no error any more: it leaves like one that is done.
+    const resta = !male || (suo && a.stato !== 'errore') ? RESTA.finito : suo ? RESTA.errore : RESTA.erroreSolo
+    // An end nobody knows is an old one. Without a clock no time goes by.
+    const vecchio = numero(ora) !== null && (a.cessato === null || ora - a.cessato >= resta)
+    if (!a.bot && !occupati.has(a)) {
+      const via = partiti?.get(a.chiave)
+      a.partito = (vecchio && (suo || male)) || (via !== undefined && !(a.cessato > via))
+    }
+    // Who has left keeps its last word for the details; who is still here has no more to celebrate or to complain about.
+    if (vecchio && (!a.partito || a.sotto)) a.stato = 'riposo'
+  }
+  for (const g of gruppi) {
+    const finiti = [g.capo, ...g.attori].filter(a => a?.stato === 'finito' && !a.bot && !a.partito && !occupati.has(a))
+    const posti = RESTA.folla - (finiti[0] && finiti[0] === g.capo ? 1 : 0)
+    finiti.filter(a => a !== g.capo).sort((a, b) => b.cessato - a.cessato || confronta(a.chiave, b.chiave)).slice(posti).forEach(a => { a.partito = true })
+  }
+}
+
+/** Who is out of the hall, and since when, for the next `scena`: only of those Orca still lists. */
+export function partenze(prima, s, ora) {
+  const via = new Map()
+  for (const g of lista(s?.gruppi)) for (const a of [g.capo, ...g.attori]) if (a?.partito) via.set(a.chiave, prima?.get(a.chiave) ?? ora)
+  return via
+}
+
+/**
+ * The same seats as the time before (`prima`: the keys of each squad, in order): whoever comes in, or else the last of the
+ * squad, takes the seat of who left. In the order of the keys everybody after it would move by one.
+ */
+export function stessiPosti(prima, gruppi) {
+  return gruppi.map(g => {
+    const era = prima?.get(g.id)
+    if (!era) return g
+    const qui = new Map(g.attori.map(a => [a.chiave, a])), nuovi = g.attori.filter(a => !era.includes(a.chiave))
+    const fila = era.map(k => qui.get(k) ?? nuovi.shift() ?? null)
+    fila.push(...nuovi)
+    for (let i = 0; i < fila.length; i++) while (!fila[i] && fila.length > i) { const x = fila.pop(); if (x) fila[i] = x }
+    return { ...g, attori: fila }
+  })
+}
+
+/**
+ * Chi si vede in scena: chi lavora, aspetta, ha un errore o ha appena finito, finché non se ne va (`congeda`); i bot,
+ * sempre; di chi riposa solo i `max` più recenti. Un capo resta finché ha qualcuno intorno. `nascosti`: quanti non
+ * compaiono, di ogni stato.
+ */
+export function recenti(s, max = RESTA.riposo) {
   const tutti = lista(s?.gruppi).flatMap(g => [g.capo, ...lista(g.attori)]).filter(Boolean)
-  const fermo = a => a.stato === 'riposo' && !a.bot && a.attivita !== 'veglia' && !lista(a.aiutanti).some(x => x?.stato === 'lavoro')
+  const fermo = a => !a.partito && a.stato === 'riposo' && !a.bot && a.attivita !== 'veglia' && !lista(a.aiutanti).some(x => x?.stato === 'lavoro')
   const quando = a => numero(a.fine) ?? numero(a.da) ?? 0
-  const via = new Set(tutti.filter(fermo).sort((a, b) => quando(b) - quando(a) || confronta(a.chiave, b.chiave)).slice(max))
-  const gruppi = []
+  const via = new Set([...tutti.filter(a => a.partito), ...tutti.filter(fermo).sort((a, b) => quando(b) - quando(a) || confronta(a.chiave, b.chiave)).slice(max)])
+  const gruppi = [], conti = { ...s?.conti }
   for (const g of lista(s?.gruppi)) {
     const attori = g.attori.filter(a => !via.has(a))
     const capo = g.capo && via.has(g.capo) && !attori.length ? null : g.capo
     if (capo) via.delete(capo)
     if (capo || attori.length) gruppi.push({ ...g, capo, attori })
   }
-  return { ...s, gruppi, nascosti: via.size, conti: { ...s?.conti, riposo: Math.max(0, (s?.conti?.riposo || 0) - via.size) } }
+  for (const a of via) conti[a.stato] = Math.max(0, (conti[a.stato] || 0) - 1)
+  return { ...s, gruppi, nascosti: via.size, conti }
 }
 
 function indice(scena) {

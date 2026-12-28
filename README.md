@@ -94,7 +94,15 @@ The Office tab has two looks. **Classic / Guild**, next to **EN / 中文** in th
 
 It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a small `.gilda` file to hold the tab; the plugin writes nothing into it.
 
-**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. A task title that does not fit on one line takes two; if it is longer still, point at the cat to read all of it. The names of bots and sub-agents stay on one line. A sign shows its whole title wherever there is room, on two lines if one is not enough; point at one that is still cut to read the rest. With more than one team the bots' sign is one per team; with **Follow Orca's groups** on, those are the groups of Orca's sidebar, in its order. Neither changes anybody's cat or who started whom. Everybody who is working, waiting on you, in error or just done is there, and every bot; of the other agents at rest only the three latest (point at **Resting** to see how many are left out). The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Resting**) fade the others when pressed. **Tavern**, **Square** and **Library** pick the room; the square turns to night with your clock. An agent keeps its cat, and you can give it another one, in six colours, from its details.
+**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. A task title that does not fit on one line takes two; if it is longer still, point at the cat to read all of it. The names of bots and sub-agents stay on one line. A sign shows its whole title wherever there is room, on two lines if one is not enough; point at one that is still cut to read the rest. With more than one team the bots' sign is one per team; with **Follow Orca's groups** on, those are the groups of Orca's sidebar, in its order. Neither changes anybody's cat or who started whom. Everybody who is working or waiting on you is there, for as long as it lasts, and every bot. The others leave by themselves, whether you open their chat or not:
+
+- **Done:** ten minutes after the end. The worker of a bot, at any depth, then walks out; any other agent sits down at rest. When many finish together, only the six latest of each squad stay; the others leave early.
+- **Failed:** the worker of a bot leaves after an hour, any other agent after a day, and its card on the board goes with it. Opening the chat of a failed agent clears the error sooner.
+- **At rest:** only the three latest. A bot's worker that stopped more than ten minutes ago is never one of them.
+
+Who still has something going on (a background job, sub-agents, agents of its own at work) stays until that is over. If one that left starts again, it comes back as the same cat. When the end is not known, the start of its present state counts. Those that left before you opened the hall, or while it was out of sight, are simply not there. Point at **Done**, **Error** or **Resting** to see how many are not shown. Nothing is closed, cleared or marked as read in Orca.
+
+The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Resting**) count the cats in the hall, and fade the others when pressed. **Tavern**, **Square** and **Library** pick the room; the square turns to night with your clock. An agent keeps its cat, and you can give it another one, in six colours, from its details.
 
 **What the picture means.**
 
@@ -105,11 +113,12 @@ It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a sm
 | A cat typing, with an icon over it | working. The icon is a guess at the kind of work, from the words of its title |
 | A cat that has stopped writing and reads or thinks | its own turn is over, but its sub-agents or the agents it started are still busy |
 | A bubble with a question, a warm light and a ring on the floor | waiting on you |
-| A cat with its head in its paws, in red light | it stopped with an error |
+| A cat with its head in its paws, in red light | it stopped with an error, less than an hour ago (the worker of a bot) or less than a day ago (any other) |
 | A cat getting up and carrying scrolls to another | a real message or result went from one to the other. No cat goes over to another without one |
 | Confetti, and neighbours who clap | it just finished |
+| A cat with a sealed scroll over it, drinking or laughing | it finished in the last ten minutes |
 | A dove | your answer or message was sent, or it carries a message from a cat that cannot get up |
-| A cat walking in by the door, or out | an agent appeared, or left |
+| A cat walking in by the door, or out | an agent appeared or started again; or it left: its time in the hall was over, or Orca no longer has it |
 | Drinking, chatting, playing the lute, dancing, sleeping in a chair; a mouse, butterflies, flying books | nothing: they are there for life in the hall |
 
 ![Two agents have walked over to the black and white cat that started them, one on each side, and hand it their scrolls; their own desks are empty](assets/guild-handover-dark.webp)
@@ -192,7 +201,7 @@ It asks Orca for six capabilities:
 | `agent:read` | hearing when an agent's status changes. The CLI is read on the plugin's own timer, so an event does not start a read of its own |
 | `workspace:write` | the click: show a workspace, focus a terminal, show the right sidebar. Nothing else is written |
 | `notifications:show` | the desktop notification; a setting turns it off |
-| `storage:own` | remembering, for the Guild, the Classic / Guild pick, the room and each agent's cat; and which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which choices were already sent, to which bot the last 200 went and whether in the item's chat or its Home chat (for the Guild), one queue or lanes, since when each question waits, the priorities you picked, which bot was already asked to write priorities, the teams you corrected by hand and which bots were seen writing to each other, whether Orca's groups are followed, the last ones read, when they changed and the lead you picked for each, the hierarchy, and which bot was already sent which rule |
+| `storage:own` | remembering, for the Guild, the Classic / Guild pick, the room and each agent's cat (of the agents seen in the hall, the last 400, plus the bots and the cats you picked); and which waits you were already told about, which lanes you collapsed, which bot receives your choices, which paired servers you read, the colour template and how platform and model show, which choices were already sent, to which bot the last 200 went and whether in the item's chat or its Home chat (for the Guild), one queue or lanes, since when each question waits, the priorities you picked, which bot was already asked to write priorities, the teams you corrected by hand and which bots were seen writing to each other, whether Orca's groups are followed, the last ones read, when they changed and the lead you picked for each, the hierarchy, and which bot was already sent which rule |
 | `settings:own` | reading the settings below |
 
 ### What it reads

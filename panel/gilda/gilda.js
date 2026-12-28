@@ -3,13 +3,15 @@
 import { Teatro, ritratto } from './teatro.js'
 import { Bacheca } from './bacheca.js'
 import { Libro } from './libro.js'
-import { scena, recenti, assegna, continuita, mestiereDi, testoRisposta, aperti, ricevente } from './dati.js'
+import { scena, recenti, partenze, stessiPosti, assegna, continuita, mestiereDi, testoRisposta, aperti, ricevente } from './dati.js'
 import { NOMI_SCENE } from './palco.js'
 import { testo } from './testi.js'
 
 const ICONA = { codice: 0, ricerca: 1, server: 2, dati: 3, revisione: 4, prova: 5, rilascio: 6, disegno: 7, testi: 8, soldi: 9, piano: 10, posta: 11, riparo: 12, generico: 13 }
 const SEGNO = { aspetta: 0, errore: 1, finito: 2, capo: 3, veglia: 5 }
 const STATI = ['aspetta', 'errore', 'lavoro', 'finito', 'riposo']
+/** The drawings follow one another every five seconds: after a longer pause (the screen off, another tab) nobody saw what happened meanwhile. */
+const PAUSA = 30000
 const e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const el = (tag, classe, padre) => { const n = document.createElement(tag); if (classe) n.className = classe; padre?.append(n); return n }
 const impronta = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
@@ -79,7 +81,14 @@ export class Gilda {
   respira() {
     clearInterval(this.batte)
     const su = this.viva && !document.hidden
-    if (su) { this.teatro?.vai(); void this.carica(); this.batte = setInterval(() => this.caricaExtra().then(() => this.disegna()), 5000) } else {
+    this.fresca = this.dalVivo = false
+    if (su) {
+      this.teatro?.vai(); void this.carica()
+      this.batte = setInterval(() => {
+        if (Date.now() - this.disegnata >= PAUSA) { this.fresca = this.dalVivo = false; void this.carica() }
+        void this.caricaExtra().then(() => this.disegna())
+      }, 5000)
+    } else {
       this.teatro?.ferma()
       // Aperta mentre non si vede (schermo bloccato): si legge una volta, così al ritorno la scena è già lì.
       if (this.viva && !this.q) void this.carica()
@@ -93,7 +102,7 @@ export class Gilda {
     this.leggo = true
     try {
       const [q] = await Promise.all([this.api.plugin.request('regia.quadro', {}, { timeoutMs: 120000 }), this.caricaExtra(), this.caricaConsegne()])
-      if (q && Array.isArray(q.progetti)) this.q = q
+      if (q && Array.isArray(q.progetti)) { this.q = q; this.fresca = true }
       this.guasto = ''
     } catch (err) {
       console.error('[gilda]', err)
@@ -129,9 +138,10 @@ export class Gilda {
     else scadi()
   }
 
-  gatti(s) {
-    const chiavi = s.gruppi.flatMap((g) => [g.capo, ...g.attori]).filter(Boolean).map((a) => a.chiave)
-    const nuovi = assegna(this.volti, chiavi, { ora: Date.now(), q: this.q })
+  /** A cat for whoever is in the hall (`vista`); the others Orca lists keep the one they had. */
+  gatti(s, vista) {
+    const chiavi = (x) => x.gruppi.flatMap((g) => [g.capo, ...g.attori]).filter(Boolean).map((a) => a.chiave)
+    const nuovi = assegna(this.volti, chiavi(vista), { ora: Date.now(), q: this.q, noti: chiavi(s) })
     const firma = (v) => Object.keys(v).sort().map((k) => `${k}:${v[k].p}/${v[k].v}`).join('|')
     const cambiati = firma(nuovi) !== firma(this.volti)
     this.volti = nuovi
@@ -145,11 +155,13 @@ export class Gilda {
     this.intesta()
     if (!this.q) { this.scrivi(this.guasto ? 'errore' : 'carica'); return }
     const ora = Date.now(), memoria = (this.memoria = continuita(this.memoria, this.q, this.extra))
-    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria, consegne: this.consegne })
-    let s = leggi()
-    if (this.gatti(s)) s = leggi()
+    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria, consegne: this.consegne, partiti: this.partiti })
     // La scheda conosce tutti; in scena va solo chi conta adesso.
-    const vista = recenti(s)
+    let s = leggi(), vista = recenti(s)
+    if (this.gatti(s, vista)) { s = leggi(); vista = recenti(s) }
+    this.partiti = partenze(this.partiti, s, ora)
+    vista.gruppi = stessiPosti(this.file, vista.gruppi)
+    this.file = new Map(vista.gruppi.map((g) => [g.id, g.attori.map((a) => a.chiave)]))
     this.s = { ...s, conti: vista.conti, nascosti: vista.nascosti }
     this.attori = new Map(s.gruppi.flatMap((g) => [g.capo, ...g.attori].filter(Boolean).map((a) => [a.chiave, Object.assign(a, { dove: this.doveDi(g, a) })])))
     this.intesta()
@@ -166,7 +178,9 @@ export class Gilda {
     t.fermo = fermo; t.filtro = this.filtro || null; t.scenaScelta = this.scenaScelta
     // Con qualcosa da decidere la bacheca occupa la cima: si accorcia la parete, e i gatti restano in vista.
     t.basso = s.richieste.length > 0 || Boolean(this.bacheca.tenuta)
-    t.mostra(vista.gruppi.map((g) => this.conPiccoli(g)), this.attori)
+    // Who left while nobody was looking, or before everything was read, is simply not there: only what happens now is played.
+    t.mostra(vista.gruppi.map((g) => this.conPiccoli(g)), this.attori, Boolean(this.dalVivo) && ora - this.disegnata < PAUSA)
+    this.disegnata = ora; this.dalVivo = Boolean(this.fresca && this.extra)
     this.recapita(t)
     if (this.aperto) { const a = this.attori.get(this.aperto); if (a) this.libro.aggiorna(a, this.contorno(a)); else this.libro.chiudi() }
     void this.caricaFoto()
@@ -203,7 +217,7 @@ export class Gilda {
   }
   intesta() {
     const T = this.T, c = this.s?.conti || {}
-    const tasti = STATI.filter((k) => c[k] || k === 'lavoro' || k === 'aspetta').map((k) => `<button type="button" class="g-conta g-c-${k}${c[k] ? '' : ' zero'}" data-filtro="${k}" data-k="gf:${k}"${k === 'riposo' && this.s?.nascosti ? ` title="${e(T.nascosti(this.s.nascosti))}"` : ''} aria-pressed="${this.filtro === k}"><b>${c[k] || 0}</b><span>${e(T.stati[k])}</span></button>`).join('')
+    const tasti = STATI.filter((k) => c[k] || k === 'lavoro' || k === 'aspetta' || (k === 'riposo' && this.s?.nascosti)).map((k) => `<button type="button" class="g-conta g-c-${k}${c[k] ? '' : ' zero'}" data-filtro="${k}" data-k="gf:${k}"${['finito', 'errore', 'riposo'].includes(k) && this.s?.nascosti ? ` title="${e(T.nascosti(this.s.nascosti))}"` : ''} aria-pressed="${this.filtro === k}"><b>${c[k] || 0}</b><span>${e(T.stati[k])}</span></button>`).join('')
     const scene = NOMI_SCENE.map((k) => `<button type="button" data-scena="${k}" data-k="gs:${k}" aria-pressed="${k === this.scenaScelta}" title="${e(T.scene[k])}"><i class="g-vista-${k}"></i><span>${e(T.scene[k])}</span></button>`).join('')
     const h = `<div class="g-conti" role="group" aria-label="${e(T.filtri.nome)}">${tasti}</div><div class="g-scene" role="group" aria-label="${e(T.scene.nome)}">${scene}</div>`
     if (this.testa._h === h) return
@@ -289,7 +303,8 @@ export class Gilda {
   }
   contorno(a) {
     const q = this.q, b = a.botId ? q.bot.find((x) => x.id === a.botId) : null
-    const sotto = [...this.attori.values()].filter((x) => x.capo === a.chiave)
+    // First those in the hall: of a bot that sent out hundreds the page lists only some.
+    const sotto = [...this.attori.values()].filter((x) => x.capo === a.chiave).sort((x, y) => Number(x.partito) - Number(y.partito))
     return {
       lingua: this.lingua, ora: Date.now(), dove: a.dove, richieste: this.richieste().filter((r) => r.chiave === a.chiave),
       sub: a.aiutanti.filter((x) => x.stato === 'lavoro').map((x) => ({ cosa: x.nome, modello: x.modello, da: x.da })),

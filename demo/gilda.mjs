@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad', 'signs', 'side']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad', 'signs', 'side', 'finished', 'hundreds']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -25,6 +25,9 @@ function simula(scenario, caseBot, immagine) {
     'https://example.org/harbor/tide-atlas-charts-2', '翻译海岸观测手册第三章节', 'Icon audit',
     'https://example.org/atlas/tide-chart-legend-redesign-for-small-screens'
   ]
+  // How many minutes ago somebody ended, where a scene is about that; everywhere else, just now.
+  const finiti = [1925, 1931, 1940, 540, 410, 300, 215, 160, 95, 48, 25, 9.6, 4]
+  const minutiFa = i => scenario === 'finished' && i >= 8 ? finiti[i - 8] : scenario === 'hundreds' && i >= 1030 ? 11 + (i - 1030) * 7 : 0
   const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
   const ricco = ['mixed', 'busy'].includes(scenario)
   // `readme`: the English cast of the pictures in README.md. No message is sent until `__post(from, to)` says so.
@@ -41,7 +44,7 @@ function simula(scenario, caseBot, immagine) {
       nome, stato, bot: false, scheda: nome, agente: tipo, modello, sforzo: i % 2 ? 'high' : 'medium',
       dettaglio: '**' + nome + '** · ' + (leggimi ? ['Reading the spec', 'Writing the change', 'Running the tests'] : ['第一阶段', '第二阶段', '第三阶段'])[i % 3],
       domanda: stato === 'aspetta te' ? '是否继续下一步？' : '',
-      da: inizio - (i + 1) * 37000, daSecondi: null, inSfondo: i % 4 === 1,
+      da: inizio - (scenario === 'hundreds' ? i % 90 + 1 : i + 1) * 37000 - minutiFa(i) * 60000, daSecondi: null, inSfondo: i % 4 === 1,
       contesto: contestoPct * 2000, finestra: 200000, contestoPct, cacheScade: null,
       ruolo: 'worker', inOrca: true, terminale: 'term_gilda_' + i, cartella: '~/demo/sede-' + i,
       tocca: [], subAttivi, subConclusi: 0,
@@ -50,7 +53,7 @@ function simula(scenario, caseBot, immagine) {
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad', 'signs', 'side'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad', 'signs', 'side', 'finished', 'hundreds'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -117,6 +120,10 @@ function simula(scenario, caseBot, immagine) {
       })))
       // One bot with everyone it ever sent out: five at work, six just done, five at rest. And one agent of nobody.
       case 'squad': return [casa(), progetto('tide-atlas', [...serie(5, 0, 'al lavoro'), ...serie(6, 5, 'finito'), ...serie(5, 11, 'fermo')]), progetto('观星手册', [agente(16, 'al lavoro', '校对星表')])]
+      // One bot with eight at work and thirteen done, three of them for more than 32 hours: only those done in the last ten minutes are there, and one of them leaves half a minute after the page opens.
+      case 'finished': return [casa(), progetto('tide-atlas', Array.from({ length: 21 }, (_, i) => agente(i, i < 8 ? 'al lavoro' : 'finito', [...lavori, ...titoli][i])))]
+      // A long day: 600 agents, thirty of them at work.
+      case 'hundreds': return [casa(), ...['tide-atlas', 'harbor-web', '观星手册'].map((nome, g) => progetto(nome, Array.from({ length: 198 }, (_, j) => agente(1000 + j * 3 + g, j < 10 ? 'al lavoro' : 'finito'))))]
       // Every kind of sign: a bot in its Home chat, one in a chat with a long title, a leader that is not a bot, nobody leading.
       case 'signs': return [casa(), progetto('tide-atlas', serie(3, 0, 'al lavoro')), progetto('harbor-web', serie(2, 3, 'al lavoro')),
         progetto('观星手册', serie(3, 5, 'al lavoro')), progetto('lantern-docs', serie(2, 8, 'finito'))]
@@ -206,6 +213,8 @@ function simula(scenario, caseBot, immagine) {
     if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
     if (scenario === 'squad') return i < 16 ? sessione(100) : null
+    if (scenario === 'finished') return i < 21 ? sessione(100) : null
+    if (scenario === 'hundreds') return i >= 1000 && i < 1530 ? sessione(100 + i % 6) : null
     if (scenario === 'signs') return i < 3 ? sessione(100) : i < 5 ? sessione(201) : i === 6 || i === 7 ? sessione(5) : null
     if (scenario === 'side') return i === 20 ? sessione(100) : i === 21 ? sessione(201) : null
     if (scenario === 'titles') return i < 5 ? sessione(100) : i > 6 && i < 11 ? sessione(6) : null
@@ -240,7 +249,7 @@ function simula(scenario, caseBot, immagine) {
         tipo: 'piano', id: 'plan-6', titolo: '核准迁移计划', testo: '先验证目录，再迁移索引。', da: a.da, quesiti: []
       })
       const attivo = a.stato === 'al lavoro', finito = a.stato === 'finito', errore = a.stato === 'errore'
-      const fine = finito || errore || veglia ? inizio - 5000 : null
+      const fine = finito || errore || veglia ? inizio - 5000 - minutiFa(i) * 60000 : null
       return {
         sessione: id, chat: a.bot ? chatDi(n) || a.nome : a.nome, capo: capoDi(i), aiutanti, chiavi: [a.terminale || id, 'orca_session_id:' + id], modello: a.modello, sforzo: a.sforzo,
         contesto: a.contesto, richiesta: leggimi ? richieste[a.nome] || 'Carry on with ' + a.nome.toLowerCase() : a.nome, strumento: attivo && !veglia ? { nome: 'Read', cosa: 'catalogue.csv' } : null,
