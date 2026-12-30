@@ -12,6 +12,8 @@ const SEGNO = { aspetta: 0, errore: 1, finito: 2, capo: 3, veglia: 5 }
 const STATI = ['aspetta', 'errore', 'lavoro', 'finito', 'riposo']
 /** The drawings follow one another every five seconds: after a longer pause (the screen off, another tab) nobody saw what happened meanwhile. */
 const PAUSA = 30000
+/** A background command younger than this does not change the size of the hall (`disponi`): most of the short ones are over by then. */
+const FRESCO = 60000
 const e = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const el = (tag, classe, padre) => { const n = document.createElement(tag); if (classe) n.className = classe; padre?.append(n); return n }
 const impronta = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
@@ -199,13 +201,23 @@ export class Gilda {
     }
     for (const [id, q] of visti) if (ora - q > 10 * 60000) visti.delete(id)
   }
-  /** I sub-agenti sono gattini apprendisti: stanno in un cerchio davanti a chi li ha chiamati, non sono un collega in più. */
+  /**
+   * I sub-agenti sono gattini apprendisti: stanno in un cerchio davanti a chi li ha chiamati, non sono un collega in più.
+   * So are the background commands (`comando`), with a mark of their own. `quanti`: all of them, also those with no place.
+   */
   conPiccoli(g) {
     // In ordine di arrivo: chi finisce non cambia posto.
-    const con = (a) => a && Object.assign(a, { piccoli: (a.aiutanti || []).filter((x) => x.tipo === 'agente').sort((x, y) => (x.da || 0) - (y.da || 0) || (x.id < y.id ? -1 : 1)).map((x) => ({
-      chiave: `sub:${a.chiave}:${x.id}`, padre: a.chiave, piccolo: true, nome: x.nome || this.T.libro.sub, breve: x.nome || this.T.libro.sub, bot: false, stato: x.stato === 'finito' ? 'finito' : 'lavoro',
-      mestiere: mestiereDi({ nome: x.nome }), da: x.da, modello: x.modello, aiutanti: [], seme: impronta(x.id), fa: x.nome || ''
-    })) })
+    const con = (a) => {
+      if (!a) return a
+      const piccoli = (a.aiutanti || []).filter((x) => x.tipo === 'agente' || x.stato === 'lavoro').sort((x, y) => (x.da || 0) - (y.da || 0) || (x.id < y.id ? -1 : 1)).map((x) => {
+        const comando = x.tipo === 'comando', nome = x.nome || (comando ? this.T.libro.comando : this.T.libro.sub)
+        return {
+          chiave: `sub:${a.chiave}:${x.id}`, padre: a.chiave, piccolo: true, comando, fresco: comando && Date.now() - x.da < FRESCO, nome, breve: nome, bot: false, stato: x.stato === 'finito' ? 'finito' : 'lavoro',
+          mestiere: mestiereDi({ nome: x.nome }), da: x.da, modello: x.modello, aiutanti: [], seme: impronta(x.id), fa: x.nome || ''
+        }
+      })
+      return Object.assign(a, { piccoli, quanti: piccoli.length + (a.altri?.agenti || 0) + (a.altri?.comandi || 0) })
+    }
     return { ...g, capo: con(g.capo), attori: g.attori.map(con) }
   }
   scrivi(che) {
@@ -238,23 +250,29 @@ export class Gilda {
     const f = a.foto?.tipo === 'sua' ? this.foto.get(a.foto.bot) : null
     const faccia = f?.url && f.impronta === a.foto.impronta ? `<img alt="" src="${e(f.url)}">` : a.foto?.tipo === 'emoji' ? `<em>${e(a.foto.testo)}</em>` : ''
     const quanto = tempo === null ? '' : e(T.durata(tempo)), sveglio = k !== 'riposo', mod = sveglio ? modelloBreve(a.modello) : ''
-    const sotto = mod || quanto || a.piccoli?.length ? `<small>${mod ? `<s>${e(mod)}</s>` : ''}${quanto ? `<i>${quanto}</i>` : ''}${a.piccoli?.length ? `<i class="g-zampe">${a.piccoli.length}</i>` : ''}</small>` : ''
+    const zampe = a.quanti ?? a.piccoli?.length ?? 0, sotto = mod || quanto || zampe ? `<small>${mod ? `<s>${e(mod)}</s>` : ''}${quanto ? `<i>${quanto}</i>` : ''}${zampe ? `<i class="g-zampe">${zampe}</i>` : ''}</small>` : ''
     // Solo il titolo di un lavoro può andare su due righe; il nome di un bot sta accanto alla sua faccia, su una.
     const due = !a.bot, nome = (due && a.titolo) || a.breve || a.nome
     const scritto = due && spezzato ? spezzato.righe.map((x) => `<span class="g-riga">${e(x)}</span>`).join(spezzato.unione) : e(nome)
     return {
       html: `${bolla}${icona}<span class="g-nome"><span>${faccia}<b>${scritto}</b></span>${sotto}</span>`,
-      righe: { nome, due, faccia: Boolean(faccia), sotto: mod ? [mod] : [], tempo: quanto ? T.durate : null, zampe: a.piccoli?.length || 0 },
-      dice: [a.nome, T.stati[k] + (tempo === null ? '' : ' · ' + T.durata(tempo)), a.modello, frase || (a.fa !== a.nome ? a.fa : '')].filter(Boolean).join('\n')
+      righe: { nome, due, faccia: Boolean(faccia), sotto: mod ? [mod] : [], tempo: quanto ? T.durate : null, zampe },
+      dice: [a.nome, T.stati[k] + (tempo === null ? '' : ' · ' + T.durata(tempo)), a.modello, ...this.aiuti(a), frase || (a.fa !== a.nome ? a.fa : '')].filter(Boolean).join('\n')
     }
+  }
+  /** How many helpers it has at work, in words: sub-agents, then background tasks. */
+  aiuti(a) {
+    const L = this.T.libro, n = (tipo) => (a.aiutanti || []).filter((x) => x.tipo === tipo && x.stato === 'lavoro').length
+    const sub = n('agente') + (a.altri?.agenti || 0), compiti = n('comando') + (a.altri?.comandi || 0)
+    return [sub && L.subConta(sub), compiti && L.comandiConta(compiti)].filter(Boolean)
   }
   /** Un gattino ha poco posto: solo il suo compito; il resto si legge passandoci sopra, o nella scheda di chi l'ha chiamato. */
   targhina(a) {
     const T = this.T, quanto = a.da ? T.durata(Date.now() - a.da) : '', padre = this.attori.get(a.padre)?.breve || ''
     return {
-      html: `${a.stato === 'finito' ? `<span class="g-segno" data-n="${SEGNO.finito}"></span>` : ''}<span class="g-nome"><span><b>${e(a.breve)}</b></span></span>`,
+      html: `${a.stato === 'finito' ? `<span class="g-segno" data-n="${SEGNO.finito}"></span>` : a.comando ? `<span class="g-bolla g-compito" data-n="${ICONA.server}"></span>` : ''}<span class="g-nome"><span><b>${e(a.breve)}</b></span></span>`,
       righe: { nome: a.breve, faccia: false, sotto: [], zampe: 0 },
-      dice: [a.nome, `${T.libro.sub}${padre ? ' · ' + padre : ''}`, T.stati[a.stato] + (quanto ? ' · ' + quanto : ''), a.modello].filter(Boolean).join('\n')
+      dice: [a.nome, `${a.comando ? T.libro.comando : T.libro.sub}${padre ? ' · ' + padre : ''}`, T.stati[a.stato] + (quanto ? ' · ' + quanto : ''), a.modello].filter(Boolean).join('\n')
     }
   }
   /** The chat a bot leads its squad from, by the name it has in Orca's sidebar. Empty: not known. */
@@ -307,7 +325,8 @@ export class Gilda {
     const sotto = [...this.attori.values()].filter((x) => x.capo === a.chiave).sort((x, y) => Number(x.partito) - Number(y.partito))
     return {
       lingua: this.lingua, ora: Date.now(), dove: a.dove, richieste: this.richieste().filter((r) => r.chiave === a.chiave),
-      sub: a.aiutanti.filter((x) => x.stato === 'lavoro').map((x) => ({ cosa: x.nome, modello: x.modello, da: x.da })),
+      sub: a.aiutanti.filter((x) => x.tipo !== 'comando' && x.stato === 'lavoro').map((x) => ({ cosa: x.nome, modello: x.modello, da: x.da })),
+      compiti: a.aiutanti.filter((x) => x.tipo === 'comando' && x.stato === 'lavoro').map((x) => ({ cosa: x.nome || this.T.libro.comando, da: x.da })), altri: a.altri,
       avviati: sotto.map((x) => ({ nome: x.nome, stato: x.stato, modello: x.modello, da: x.da, chiave: x.chiave, apri: x.apri })),
       item: aperti(q, b),
       automazioni: (b?.automazioni || (q.automazioni || []).filter((x) => a.botId && x.botId === a.botId)).map((x) => ({ nome: x.nome, regola: x.regola, attiva: x.attiva, prossima: x.prossima }))

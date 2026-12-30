@@ -74,7 +74,7 @@ export class Libro {
     this.vivo = el('div', { class: 'gl-vivo' })
     this.adesso = new Sezione('gl-adesso', this.testo.el, this.vivo, this.detto)
     this.scheda = new Sezione('gl-scheda')
-    this.sub = new Sezione('gl-elenco'); this.pr = new Sezione('gl-pr'); this.item = new Sezione('gl-elenco'); this.avviati = new Sezione('gl-elenco'); this.auto = new Sezione('gl-elenco')
+    this.sub = new Sezione('gl-elenco'); this.compiti = new Sezione('gl-elenco'); this.pr = new Sezione('gl-pr'); this.item = new Sezione('gl-elenco'); this.avviati = new Sezione('gl-elenco'); this.auto = new Sezione('gl-elenco')
     this.scrive = new Risposta(azioni, { libera: true, manda: (r, { testo, copia, giro, conferma }) => azioni.invia({ attore: r.attore, testo, giro, conferma, ...(copia && { copia }) }) })
     this.messaggio = new Sezione('gl-messaggio', this.scrive.el)
     this.aiutoGatto = el('p', { class: 'gl-aiuto' })
@@ -84,7 +84,7 @@ export class Libro {
     this.foglio = el('div', { class: 'gl-foglio' }, el('div', { class: 'gl-pagina' }, angolo('su'), angolo('su dx'),
       el('header', { class: 'gl-testa' }, el('div', { class: 'gl-figura' }, rosone(), piedistallo(), this.tela),
         el('div', { class: 'gl-titoli' }, cimasa(), this.nome, this.sotto, this.stato, this.mestiere)),
-      this.chiede.el, this.adesso.el, this.scheda.el, this.pr.el, this.sub.el, this.avviati.el, this.item.el, this.auto.el, this.messaggio.el, this.gatto))
+      this.chiede.el, this.adesso.el, this.scheda.el, this.pr.el, this.sub.el, this.compiti.el, this.avviati.el, this.item.el, this.auto.el, this.messaggio.el, this.gatto))
     this.vai = el('button', { class: 'g-tasto', 'data-k': 'gl:apri', onclick: () => this.a?.apri && azioni.apri(this.a.apri) })
     this.piede = el('footer', { class: 'gl-piede' }, this.vai)
     this.el = el('div', { class: 'g-libro', role: 'dialog', 'aria-labelledby': 'gl-nome', tabindex: '-1' }, el('div', { class: 'gl-legatura' }, this.foglio, this.x, this.piede))
@@ -105,6 +105,7 @@ export class Libro {
 
   /**
    * `contorno`: quello che dell'agente sta fuori dal suo attore, tutto facoltativo: `{ lingua, ora, dove, richieste, sub: [{ cosa, modello, da }],
+   * compiti: [{ cosa, da }] (the background commands), altri: { agenti, comandi } (how many more of the two are at work),
    * avviati: [{ nome, stato, modello, da, chiave, apri }], item: [{ numero, titolo, stato }], automazioni: [{ nome, regola, attiva, prossima }] }`.
    */
   apri(attore, contorno = {}) {
@@ -252,13 +253,16 @@ export class Libro {
   }
   elenchi(a, c, ora, t) {
     const L = t.libro, MAX = 6
-    const voci = (v, fa) => (v.length ? [el('ul', {}, ...v.slice(0, MAX).map((x, i) => el('li', {}, ...fa(x, i)))), ...(v.length > MAX ? [el('p', { class: 'gl-aiuto' }, L.altri(v.length - MAX))] : [])] : [])
+    const voci = (v, fa, fuori = 0) => { const n = Math.max(0, v.length - MAX) + fuori; return v.length ? [el('ul', {}, ...v.slice(0, MAX).map((x, i) => el('li', {}, ...fa(x, i)))), ...(n ? [el('p', { class: 'gl-aiuto' }, L.altri(n))] : [])] : [] }
     const segno = (classe) => el('i', { class: 's-' + classe, 'aria-hidden': 'true' })
     const coda = (...v) => el('small', {}, tieni(...v).join(' · '))
 
     const sub = lista(c.sub).filter((s) => frase(s?.cosa)).map((s) => [s.cosa, nomeModello(frase(s.modello)), numero(s.da) === null ? '' : t.durata(ora - s.da)])
-    const quanti = Math.max(numero(a.sub) || 0, sub.length)
-    this.sub.rifai(L.sub, [quanti, sub], () => (sub.length ? voci(sub, ([cosa, m, d]) => [segno('lavoro'), el('span', {}, cosa), coda(m, d)]) : quanti ? [el('p', {}, L.subConta(quanti))] : []))
+    const fuori = numero(c.altri?.agenti) || 0, quanti = Math.max(numero(a.sub) || 0, sub.length + fuori)
+    this.sub.rifai(L.sub, [quanti, sub, fuori], () => (sub.length ? voci(sub, ([cosa, m, d]) => [segno('lavoro'), el('span', {}, cosa), coda(m, d)], fuori) : quanti ? [el('p', {}, L.subConta(quanti))] : []))
+
+    const compiti = lista(c.compiti).filter((x) => frase(x?.cosa)).map((x) => [x.cosa, numero(x.da) === null ? '' : t.durata(ora - x.da)]), senza = numero(c.altri?.comandi) || 0
+    this.compiti.rifai(L.comandi, [compiti, senza], () => (compiti.length ? voci(compiti, ([cosa, d]) => [segno('lavoro'), el('span', {}, cosa), coda(d)], senza) : senza ? [el('p', {}, L.comandiConta(senza))] : []))
 
     const avviati = lista(c.avviati).filter((x) => frase(x?.nome))
     this.avviati.rifai(L.avviati, avviati.map((x) => [x.nome, x.stato, x.modello, numero(x.da) === null ? '' : t.durata(ora - x.da), x.chiave, Boolean(x.apri)]), () => voci(avviati, (x, i) => {

@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { extname, join, sep } from 'node:path'
 import { BOTS } from './demo.mjs'
 
-const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad', 'signs', 'side', 'finished', 'hundreds']
+const scenari = ['normal', 'busy', 'mixed', 'empty', 'one', 'longnames', 'live', 'many', 'user', 'readme', 'titles', 'titlescrowd', 'squad', 'signs', 'side', 'finished', 'hundreds', 'tasks']
 const pannello = await realpath(new URL('../panel/', import.meta.url))
 const foto = 'data:image/png;base64,' + (await readFile(new URL('../assets/icon.png', import.meta.url))).toString('base64')
 
@@ -29,6 +29,12 @@ function simula(scenario, caseBot, immagine) {
   const finiti = [1925, 1931, 1940, 540, 410, 300, 215, 160, 95, 48, 25, 9.6, 4]
   const minutiFa = i => scenario === 'finished' && i >= 8 ? finiti[i - 8] : scenario === 'hundreds' && i >= 1030 ? 11 + (i - 1030) * 7 : 0
   const stati = ['al lavoro', 'aspetta te', 'errore', 'finito', 'fermo']
+  // `tasks`: background commands, by agent (100 and 101 are the first two bots, 1 a worker). The first bot is only waiting for its six.
+  const compiti = scenario !== 'tasks' ? {} : {
+    100: ['Draw the harbor pictures', 'Record the lighthouse voices', 'Render part 1', 'Render part 2', '翻译潮汐手册', 'Mix the opening song'],
+    101: ['Build the chart tiles', 'Check every link', '导出星表'], 1: ['Run the long tests']
+  }
+  const avviati = {}
   const ricco = ['mixed', 'busy'].includes(scenario)
   // `readme`: the English cast of the pictures in README.md. No message is sent until `__post(from, to)` says so.
   const leggimi = scenario === 'readme'
@@ -38,7 +44,7 @@ function simula(scenario, caseBot, immagine) {
   const sessione = i => 'd0000000-0000-4000-8000-' + String(i).padStart(12, '0')
   function agente(i, stato, nome = lavori[i % lavori.length]) {
     const [tipo, modello] = modelli[i % modelli.length]
-    const subAttivi = leggimi ? (i === 100 ? 3 : 0) : scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
+    const subAttivi = leggimi ? (i === 100 ? 3 : 0) : scenario === 'user' ? (i === 7 ? 3 : 0) : scenario === 'live' ? (i === 0 ? giro % 3 : 0) : scenario === 'tasks' ? (i === 101 ? 2 : 0) : i % 3 === 0 && stati.indexOf(stato) < 2 ? 2 : 0
     const contestoPct = (i * 13 + 17) % 100
     return {
       nome, stato, bot: false, scheda: nome, agente: tipo, modello, sforzo: i % 2 ? 'high' : 'medium',
@@ -53,7 +59,7 @@ function simula(scenario, caseBot, immagine) {
   }
   const progetto = (nome, agenti) => ({ nome, agenti, schede: agenti.length ? agenti.map((a) => a.scheda) : ['main'] })
   const serie = (n, da = 0, stato) => Array.from({ length: n }, (_, i) => agente(da + i, stato || stati[i % stati.length]))
-  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad', 'signs', 'side', 'finished', 'hundreds'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
+  const bot = (ricco ? caseBot.slice(0, 1) : ['normal', 'user', 'readme', 'titles', 'squad', 'signs', 'side', 'finished', 'hundreds', 'tasks'].includes(scenario) ? caseBot : []).map(({ name, home, id, specialty }, i) => ({
     id, nome: scenario === 'user' && !i ? '助理 ' + name : name, casa: home, casaPercorso: '~/.orca/bots/' + home, agente: 'Codex', specialita: specialty,
     inPausa: false, sessione: null, chatHome: { id: sessione(100 + i), vuota: false, ultima: inizio - 600000 },
     chat: [], item: [], worker: [], figli: [], automazioni: [], foto: null,
@@ -66,7 +72,7 @@ function simula(scenario, caseBot, immagine) {
   // `signs`, `side`: the second bot is not in its Home chat but in one with a title.
   const chatDi = i => i !== 1 ? '' : scenario === 'signs' ? 'Redraw every tide chart for small touch screens before the autumn release' : scenario === 'side' ? 'tide-charts-panel' : ''
   const casa = () => progetto('Bots', bot.map((b, i) => ({
-    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3, 4].includes(i)) || (scenario === 'side' && i < 2) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: chatDi(i) ? 'orca_session_id:' + sessione(200 + i) : null,
+    ...agente(100 + i, (scenario === 'user' && !i) || (leggimi && [0, 3, 4].includes(i)) || (['side', 'tasks'].includes(scenario) && i < 2) ? 'al lavoro' : 'fermo', b.nome), bot: true, ruolo: 'bot', terminale: chatDi(i) ? 'orca_session_id:' + sessione(200 + i) : null,
     cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
   })))
   const voci = [], scelte = {}
@@ -122,6 +128,8 @@ function simula(scenario, caseBot, immagine) {
       case 'squad': return [casa(), progetto('tide-atlas', [...serie(5, 0, 'al lavoro'), ...serie(6, 5, 'finito'), ...serie(5, 11, 'fermo')]), progetto('观星手册', [agente(16, 'al lavoro', '校对星表')])]
       // One bot with eight at work and thirteen done, three of them for more than 32 hours: only those done in the last ten minutes are there, and one of them leaves half a minute after the page opens.
       case 'finished': return [casa(), progetto('tide-atlas', Array.from({ length: 21 }, (_, i) => agente(i, i < 8 ? 'al lavoro' : 'finito', [...lavori, ...titoli][i])))]
+      // Background commands: a bot with six and nobody else, a bot with three, two sub-agents and four workers, and a worker with one.
+      case 'tasks': return [casa(), progetto('tide-atlas', serie(4, 0, 'al lavoro'))]
       // A long day: 600 agents, thirty of them at work.
       case 'hundreds': return [casa(), ...['tide-atlas', 'harbor-web', '观星手册'].map((nome, g) => progetto(nome, Array.from({ length: 198 }, (_, j) => agente(1000 + j * 3 + g, j < 10 ? 'al lavoro' : 'finito'))))]
       // Every kind of sign: a bot in its Home chat, one in a chat with a long title, a leader that is not a bot, nobody leading.
@@ -213,6 +221,7 @@ function simula(scenario, caseBot, immagine) {
     if (leggimi) return i > 0 && i < 6 ? sessione(100) : null
     if (scenario === 'user') return i < 7 ? sessione(100) : null
     if (scenario === 'squad') return i < 16 ? sessione(100) : null
+    if (scenario === 'tasks') return i < 4 ? sessione(101) : null
     if (scenario === 'finished') return i < 21 ? sessione(100) : null
     if (scenario === 'hundreds') return i >= 1000 && i < 1530 ? sessione(100 + i % 6) : null
     if (scenario === 'signs') return i < 3 ? sessione(100) : i < 5 ? sessione(201) : i === 6 || i === 7 ? sessione(5) : null
@@ -235,8 +244,9 @@ function simula(scenario, caseBot, immagine) {
         id: id + '-helper-' + j, tipo: 'agente', nome: sub.cosa, modello: sub.modello,
         stato: 'lavoro', da: scenario === 'live' ? inizio + giro * 6000 : a.da
       }))
-      const veglia = scenario === 'user' && i === 7
-      if (veglia) aiutanti.push({ id: 'sync', tipo: 'comando', nome: 'Sync tide records', modello: '', stato: 'lavoro', da: a.da })
+      for (const nome of compiti[i] ?? []) aiutanti.push({ id: id + '-task-' + nome, tipo: 'comando', nome, modello: '', stato: 'lavoro', da: avviati[nome] ?? inizio - (3 + nome.length % 14) * 60000 })
+      const veglia = (scenario === 'user' && i === 7) || (scenario === 'tasks' && i === 100)
+      if (veglia && scenario === 'user') aiutanti.push({ id: 'sync', tipo: 'comando', nome: 'Sync tide records', modello: '', stato: 'lavoro', da: a.da })
       const domande = []
       if (ricco && a.terminale === 'term_gilda_1') domande.push({
         tipo: 'domanda', id: 'ask-1', titolo: 'AskUserQuestion', testo: '选择观测站', da: a.da,
@@ -326,6 +336,8 @@ function simula(scenario, caseBot, immagine) {
     posta.push({ id: 'r' + (posta.length + 1), da: sessione(da), a: sessione(a), quando: Date.now() })
     aggiornamenti.invia({ quando: Date.now() })
   }
+  // `__compito(100, 'Render part 3')` starts a background command of the `tasks` agent; without a name its oldest one ends.
+  globalThis.__compito = (i, nome) => { if (nome) avviati[nome] = Date.now(); compiti[i] = nome ? [...compiti[i] ?? [], nome] : (compiti[i] ?? []).slice(1); aggiornamenti.invia({ quando: Date.now() }) }
   // `__passano(11)`: the queue is read as if eleven more minutes had gone by, and no bot had picked anything up.
   globalThis.__passano = (minuti) => { passati += minuti * 60000; aggiornamenti.invia({ quando: Date.now() }) }
   // The item of the first bot moves to a chat of a group of bots, which takes no mail from Regia.

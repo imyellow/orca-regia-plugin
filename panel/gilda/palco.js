@@ -79,7 +79,8 @@ function largoTra(t, y0, y1) {
 }
 
 /* ——— Quanto posto prende ognuno. Misure alla scala 1, dal piede del suo tavolo. ——— */
-const GATTINO = { w: 70, h: 66 }, DOMANDA = 72
+/** `min`: quanto si stringono in due colonne quelli dei comandi, se non c'è altro posto. */
+const GATTINO = { w: 70, h: 66, min: 48 }, DOMANDA = 72
 /** I caratteri delle targhette, gli stessi di gilda.css (.g-nome), e quanto può essere largo un titolo (in caratteri interi). */
 export const CORPO = { tavola: 11.5, banco: 10.5, sedia: 10.5, terra: 9.5 }
 const TITOLO_MAX = 14.8, lettera = (s) => 0.6 + 0.4 * s
@@ -103,15 +104,20 @@ function metro(gruppi, misura) {
 /** Un titolo che nel posto solito non sta su una riga, e non per una lettera o due (quelle le aggiusta il carattere, vedi teatro.js). */
 const stretto = (x, solita, s) => Boolean(x) && x.due !== null && x.nome * lettera(s) + x.bordo > solita * s * 1.04
 
-/** Un agente col suo tavolo e, davanti, i gattini che ha chiamato: `su` sopra il piede, `giu` sotto (targhetta e gattini). */
+/** In quante colonne stanno `n` gattini, se c'è posto. */
+const colonnePer = (n) => (n < 5 ? n : n < 9 ? 4 : n < 16 ? 5 : 6)
+/**
+ * Un agente col suo tavolo e, davanti, i gattini che ha chiamato: `su` sopra il piede, `giu` sotto (targhetta e gattini).
+ * The kittens of background commands (`compiti`) do not count here: they get their room afterwards, see `accogli`.
+ */
 function unita(a, capo, { m, s }) {
-  const n = a.piccoli?.length || 0, col = n < 5 ? n : n < 9 ? 4 : n < 16 ? 5 : 6, file = n ? Math.ceil(n / col) : 0
+  const tutti = a.piccoli || [], n = tutti.filter((k) => !k.comando).length, col = colonnePer(n), file = n ? Math.ceil(n / col) : 0
   // Un titolo lungo va su due righe: la targhetta (`tag`, quanto è larga) scende di più.
   const x = m.get(a.chiave), due = stretto(x, capo ? 128 : 104, s), piu = due ? scende(capo ? 'tavola' : 'banco', s) : 0
   // A un titolo corto, a cui manca poco per stare su una riga, si cerca prima quel poco. La riga sotto non conta: il tempo
   // che passa non deve spostare i tavoli.
   const larga = (v) => (v * lettera(s) + x.bordo) / s, tag = !x ? 0 : due && larga(x.nome) > (capo ? 160 : 130) ? larga(x.due) : larga(x.nome)
-  return { a, capo, col, file, due, piu, tag, w: Math.max(capo ? 140 : 104, col * GATTINO.w + (n ? 16 : 0)), su: (capo ? 138 : 97) + (a.stato === 'aspetta' ? DOMANDA : 0), giu: 40 + piu + (n ? file * GATTINO.h + 12 : 0) }
+  return { a, capo, col, file, compiti: tutti.length > n, due, piu, tag, w: Math.max(capo ? 140 : 104, col * GATTINO.w + (n ? 16 : 0)), su: (capo ? 138 : 97) + (a.stato === 'aspetta' ? DOMANDA : 0), giu: 40 + piu + (n ? file * GATTINO.h + 12 : 0) }
 }
 /** Quanto si devono scostare due vicini perché le loro targhette ci stiano intere. Ai due capi della fila possono sporgere. */
 const scosta = (a, b) => (a.due || b.due || a.tag > a.w || b.tag > b.w ? Math.max(0, (a.tag + b.tag) / 2 + 8 - (a.w + b.w) / 2) : 0)
@@ -150,7 +156,8 @@ function anello(capo, membri, C, forma, come) {
 function prepara(gruppi) {
   const squadre = [], pausa = []
   for (const g of gruppi) {
-    const svegli = g.attori.filter((a) => !dorme(a)), capoSveglio = g.capo && (!dorme(g.capo) || svegli.length || g.capo.piccoli?.length)
+    // Who still has kittens at work stays at a desk with them: an armchair has no room for a circle.
+    const svegli = g.attori.filter((a) => !dorme(a) || a.piccoli?.length), capoSveglio = g.capo && (!dorme(g.capo) || svegli.length || g.capo.piccoli?.length)
     if (!svegli.length && !capoSveglio) { for (const a of [g.capo, ...g.attori]) if (a) pausa.push({ a, g }); continue }
     // Chi dorme resta con la sua squadra se è piccola; se no va a sedersi con gli altri che riposano.
     let con = g.capo && g.attori.length <= 10 ? g.attori : svegli
@@ -163,11 +170,12 @@ function prepara(gruppi) {
 }
 
 const TITOLO = 27, COPPIA = { w: 196, h: 112 }
+/** Chi riposa con un titolo lungo abbassa la targhetta: tutti i tavolini si distanziano uguale. */
+const giuSedie = (pausa, m, s) => (pausa.some(({ a }) => stretto(m.get(a.chiave), 98, s)) ? scende('sedia', s) : 0)
 /** Mette tutto in fila su una stanza larga W alla scala `s`: dice quanto è alta. */
 function prova({ squadre, pausa, t, s, forma, m, agio }) {
   const come = { m, s, agio }
-  // Chi riposa con un titolo lungo abbassa la targhetta: tutti i tavolini si distanziano uguale.
-  const piu = pausa.some(({ a }) => stretto(m.get(a.chiave), 98, s)) ? scende('sedia', s) : 0, coppiaH = COPPIA.h + piu
+  const piu = giuSedie(pausa, m, s), coppiaH = COPPIA.h + piu
   const su = t.dati.su * t.h - t.via + 30 * s, file = []
   let y = su
   const c = squadre.slice(), p = pausa.slice()
@@ -200,7 +208,58 @@ function prova({ squadre, pausa, t, s, forma, m, agio }) {
     const m = p.splice(0, n * 2), colonne = Math.ceil(m.length / 2)
     file.push({ y, h, fila: [{ pausa: m, colonne, an: { w: colonne * COPPIA.w, h: coppiaH } }], usate: colonne * COPPIA.w }); y += h
   }
-  return { file, s, t, su, fondo: y, piu, coppiaH }
+  return { file, s, t, su, fondo: y, piu, coppiaH, agio }
+}
+
+/**
+ * Fin dove può allargarsi, tra `l` e `d`, il cerchio di ognuno in una fila: fino a metà strada dal vicino che ne ha uno
+ * anche lui, e mai meno del suo posto. Chi non ne ha non conta: sotto la sua targhetta il pavimento è libero.
+ */
+function spazi(u, xs, l, d, s) {
+  const chi = u.flatMap((x, i) => (x.file || x.compiti ? [i] : [])), mezzo = (i) => (u[i].w / 2) * s
+  const confine = (i, j) => stringi((xs[i] + xs[j]) / 2, xs[i] + mezzo(i), xs[j] - mezzo(j))
+  const v = new Map(chi.map((i, n) => [i, [Math.min(n ? confine(chi[n - 1], i) : l, xs[i] - mezzo(i)), Math.max(n < chi.length - 1 ? confine(i, chi[n + 1]) : d, xs[i] + mezzo(i))]]))
+  return u.map((_, i) => v.get(i))
+}
+/**
+ * Room for the kittens of background commands. Commands come and go all the time, so the seats are given as if there were
+ * none (`p`): nobody changes squad, row or neighbour for one that starts or ends. Their kittens take the free floor in
+ * front of whoever started them, also under the neighbours' desks, and only the rows below move down.
+ * `conta`: which kittens are given room.
+ */
+function accogli(p, { s, t, m, conta }) {
+  const come = { m, s }, larga = p.agio ? comoda : somma
+  const piu = giuSedie(p.file.flatMap((r) => r.fila.flatMap((f) => f.pausa || [])), m, s), coppiaH = COPPIA.h + piu, su = t.dati.su * t.h - t.via + 30 * s
+  let y = su
+  const file = p.file.map((r) => {
+    const fila = r.fila.map((f) => {
+      if (f.pausa) return { ...f, an: { w: f.an.w, h: Math.ceil(f.pausa.length / 2 / f.colonne) * coppiaH } }
+      const file = f.an.file.map((q) => { const u = q.u.map((x) => unita(x.a, x.capo, come)); return { ...q, u, w: larga(u) } })
+      return { ...f, an: { file, w: Math.max(150, ...file.map((q) => q.w)) } }
+    })
+    const usate = fila.reduce((n, f, i) => n + f.an.w + (i ? (f.pausa ? 16 : 28) : 0), 0), [a, b] = largoTra(t, y + 60 * s, y + (r.h / p.s) * s), C = Math.max(208, (b - a) / s)
+    for (const { an, pausa } of fila) if (!pausa) {
+      const corsia = fila.length > 1 ? an.w + Math.max(0, C - usate) / (fila.length + 1) : Math.max(C, an.w)
+      let h = 0
+      for (const q of an.file) {
+        let x = -somma(q.u) / 2
+        const posti = spazi(q.u, q.u.map((u) => { x += u.w; return x - u.w / 2 }), -corsia / 2, corsia / 2, 1), sotto = Math.max(...q.u.map((u) => u.piu))
+        q.u.forEach((u, i) => {
+          const n = u.compiti ? u.a.piccoli.filter(conta).length : 0
+          if (!n) return
+          const w = posti[i][1] - posti[i][0]
+          u.col = Math.min(colonnePer(n), Math.max(1, Math.floor((w - 22) / GATTINO.w), Math.min(2, Math.floor((w - 6) / GATTINO.min))))
+          u.file = Math.ceil(n / u.col); u.sotto = sotto + 2; u.giu = 40 + u.sotto + u.file * GATTINO.h + 12
+        })
+        q.su = Math.max(...q.u.map((u) => u.su)); q.giu = Math.max(...q.u.map((u) => u.giu)); q.y = h + q.su; h += q.su + q.giu + 6
+      }
+      an.h = h
+    }
+    const h = (Math.max(...fila.map((f) => f.an.h + (f.pausa ? 0 : TITOLO)))) * s, qui = { y, h, fila, usate, C }
+    y += h
+    return qui
+  })
+  return { file, s, t, su, fondo: y, piu, coppiaH, agio: p.agio }
 }
 
 /** Quanto è alto un cartello, alla scala 1: una riga, o due. */
@@ -300,6 +359,15 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     const q = strette(scelto), p = q && bassa(true, [scelto.s]), h = altezza(scelto)
     if (p && altezza(p) <= (h > alt + 1 ? h * (1 + Math.min(0.2, q * 0.6)) : alt + 1)) scelto = p
   }
+  if (pronti.squadre.some((q) => [q.capo, ...q.attori].some((a) => a?.piccoli?.some((k) => k.comando)))) {
+    // The figures get a little smaller while that shows everybody, as for anything else that takes room; if not, the hall gets
+    // longer. For a command just started (`fresco`) nobody changes size: many last seconds, and the whole hall would shrink and grow.
+    const con = (s, conta) => { const p = accogli(scelto, { s, t: breve, m: pronti.m, conta }); return altezza(p) <= intera && alt <= intera ? p : accogli(scelto, { s, t: lunga, m: pronti.m, conta }) }
+    let s = scelto.s
+    const minima = Math.min(s, base - 0.09) - 0.001, sta = () => altezza(con(s, (k) => !k.fresco)) <= alt + 1
+    while (s > minima && !sta()) s -= 0.04
+    scelto = con(s > minima ? s : Math.min(scelto.s, base), () => true)
+  }
   const { file, s, t, su, piu: piuGiu, coppiaH } = scelto, H = Math.round(Math.max(alt, altezza(scelto))), scena = { tipo: prima, t, H, su }
   const posti = new Map(), arredi = [], cartelli = [], fili = [], cerchi = [], pieni = []
   const occupa = (x, y, w, h) => pieni.push([x - w / 2, y - h, x + w / 2, y])
@@ -317,7 +385,8 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
       posti.set(at.chiave, { x, y: yy, terra: yy + 6 * s, tipo: 'sedia', scena, g, a: at, targa: 4 * s, due: stretto(pronti.m.get(at.chiave), 98, s), lato: solo ? 1 : i % 2 ? -1 : 1, tavolo: m[n * 2].a.chiave }); occupa(x, yy + 30 * s, 96 * s, 92 * s)
     })
   }
-  const mette = (u, x, y, q) => {
+  /** `giro`: where the circle of whoever has background commands goes, `[from, to, height]`; for the others it is right in front. */
+  const mette = (u, x, y, q, giro) => {
     const a = u.a, sm = semeDi(q.g.id + q.parte)
     if (u.capo) {
       const w = 124 * s
@@ -331,14 +400,14 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
     const pic = a.piccoli || []
     if (!pic.length) return
     // I gattini stanno in un cerchio di luce davanti a chi li ha chiamati, a file sfalsate.
-    const gh = GATTINO.h * s, y0 = y + (38 + u.piu) * s, cw = (u.col * GATTINO.w + 22) * s
-    cerchi.push({ di: a.chiave, x, y: y0 + (u.file * gh) / 2 + 3 * s, w: cw, h: u.file * gh + 6 * s, seme: a.seme })
+    const gh = GATTINO.h * s, y0 = giro ? giro[2] : y + (38 + u.piu) * s, cw = giro ? Math.min((u.col * GATTINO.w + 22) * s, giro[1] - giro[0]) : (u.col * GATTINO.w + 22) * s, cx = giro ? stringi(x, giro[0] + cw / 2, giro[1] - cw / 2) : x
+    cerchi.push({ di: a.chiave, x: cx, y: y0 + (u.file * gh) / 2 + 3 * s, w: cw, h: u.file * gh + 6 * s, seme: a.seme })
     pic.forEach((m, i) => {
-      const r = Math.floor(i / u.col), qui = Math.min(u.col, pic.length - r * u.col), passo = Math.min(GATTINO.w + (qui < 3 ? 8 : 0), (u.w - 6) / qui) * s
-      const kx = x + (i % u.col - (qui - 1) / 2) * passo, ky = y0 + (r + 1) * gh - 17 * s + (caso(m.seme, 2) - 0.5) * 5 * s
+      const r = Math.floor(i / u.col), qui = Math.min(u.col, pic.length - r * u.col), passo = giro ? Math.min(GATTINO.w * s, (cw - 6 * s) / u.col) : Math.min(GATTINO.w + (qui < 3 ? 8 : 0), (u.w - 6) / qui) * s
+      const kx = cx + (i % u.col - (qui - 1) / 2) * passo, ky = y0 + (r + 1) * gh - 17 * s + (caso(m.seme, 2) - 0.5) * 5 * s
       posti.set(m.chiave, { x: kx, y: ky, terra: ky + 2 * s, tipo: 'terra', scena, g: q.g, a: m, targa: 1 * s })
     })
-    occupa(x, y0 + u.file * gh, cw, u.file * gh)
+    occupa(cx, y0 + u.file * gh, cw, u.file * gh)
   }
 
   // Quel che avanza in altezza si divide: un po' sopra, il resto tra le file.
@@ -374,14 +443,18 @@ export function disponi({ gruppi, W, alt = 700, prima = 'taverna', basso = false
         // Il capo resta al centro della sua squadra, anche con un lato solo.
         if (fila.centro && fila.u.length % 2 === 0 && fila.w + 104 <= an.w) ux += (fila.u.length / 2 > fila.u.findIndex((u) => u.capo) ? 52 : -52) * s
         if (r.fila.length === 1) ux = stringi(ux, Math.max(4, Math.min(l, W - 4 - totale)), Math.max(4, d - totale))
-        const meta = ux + totale / 2
+        const meta = ux + totale / 2, dove = []
         fila.u.forEach((u, i) => {
           const px = ux + (u.w * s) / 2, lontano = Math.min(1.6, Math.abs(px - meta) / (110 * s)), sm2 = u.a.seme
           ux += u.w * s + (vuoti[i] ?? 0) * quota
           // Davanti chi sta all'estremo piega verso il capo; dietro, il contrario. E nessuno è allineato al millimetro.
           const arco = u.capo ? 0 : fila.dietro ? lontano * 5 : fila.centro ? 3 : -lontano * 5
-          mette(u, px + (u.capo ? 0 : (caso(sm2, 1) - 0.5) * 7 * s), yf + (arco + (u.capo ? 0 : (caso(sm2, 2) - 0.5) * (fila.u.length > 1 ? 9 : 4))) * s, q)
+          dove.push([px + (u.capo ? 0 : (caso(sm2, 1) - 0.5) * 7 * s), yf + (arco + (u.capo ? 0 : (caso(sm2, 2) - 0.5) * (fila.u.length > 1 ? 9 : 4))) * s])
         })
+        // The circles come after the desks: each one takes the free floor between its neighbours, inside the lane of its squad.
+        const giu = Math.max(...fila.u.map((u) => (u.compiti ? u.file * GATTINO.h : 0))), y0 = yf + 40 * s, corsia = w / 2 + (r.fila.length > 1 ? vuoto / 2 : W)
+        const [fl, fd] = giu ? largoTra(t, y0, y0 + giu * s) : [0, 0], posto = giu ? spazi(fila.u, dove.map((p) => p[0]), Math.max(fl, cx - corsia), Math.min(fd, cx + corsia), s) : []
+        fila.u.forEach((u, i) => mette(u, ...dove[i], q, u.compiti ? [...posto[i], y0 + u.sotto * s] : null))
       })
     })
   })

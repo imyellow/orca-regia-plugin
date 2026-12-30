@@ -325,7 +325,7 @@ function attore(a, b, chiave, ora, e, volto, quando, attesaDa, coda) {
     capo: stringa(e?.capo) || null,
     // Of a bot, the chat its cat stands for: its Home (`casa`), or one with a title.
     casa: Boolean(a.bot && stringa(e?.sessione) && stringa(b?.chatHome?.id).replace(/^(?:chat|orca_session_id):/, '') === e.sessione), chat: a.bot ? stringa(e?.chat) : '',
-    aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24),
+    aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24), altri: { agenti: numero(e?.altri?.agenti) ?? 0, comandi: numero(e?.altri?.comandi) ?? 0 },
     sotto: 0, partito: false,
     // When it stopped: the end of its turn, or else the start of the state it is in. Seconds count from the reading they came with.
     cessato: fine ?? numero(a.da) ?? attesaDa ?? (numero(a.daSecondi) === null || numero(quando ?? ora) === null ? null : (quando ?? ora) - a.daSecondi * 1000),
@@ -718,6 +718,8 @@ function squadre(progetti, scelti, bot, ripiego) {
       const inCorso = a.sub || attivi.has(a.chiave) || a.aiutanti.some(x => x.stato === 'lavoro')
       if (inCorso && (a.fine !== null || ['riuscito', 'fallito', 'interrotto'].includes(a.turno?.esito))) a.attivita = 'veglia'
       if (a.capo) continue
+      // A sub-agent makes its chat the head of a squad of its own. A background command does not: commands come and go all
+      // the time, some in seconds, and at each one the chat would leave its desk and the squad it sits in.
       if (!a.sotto && !a.aiutanti.some(x => x.tipo === 'agente')) {
         altri.push(a)
         continue

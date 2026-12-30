@@ -7,7 +7,7 @@ A control room for your [Orca](https://github.com/stablyai/orca) bots, in a pane
 This repository is a fork of [cryptosecco/orca-regia-plugin](https://github.com/cryptosecco/orca-regia-plugin). It keeps all of Regia and adds **the Guild**, a second look for the Office:
 
 - **Your agents are cats in a pixel-art hall.** Each has a desk or a chair, its name, its model and for how long; whoever started others sits in the middle of them.
-- **Sub-agents are kittens,** in a circle in front of the cat that called them.
+- **Sub-agents are kittens,** in a circle in front of the cat that called them. So are the commands a chat runs in the background, with a small gear.
 - **A cat goes over to another only for a real message or result.** Otherwise it only comes in when an agent appears, and leaves when it is gone.
 - **You answer from there:** press an option of an item, reply to a chat agent that waits for you, or send one a message.
 - **Three rooms and 18 cats:** a tavern, a square and a library; every agent can be given another cat, in six colours.
@@ -94,7 +94,7 @@ The Office tab has two looks. **Classic / Guild**, next to **EN / 中文** in th
 
 It is also a tab of its own: **Regia Guild** in Orca's `+` menu. Orca makes a small `.gilda` file to hold the tab; the plugin writes nothing into it.
 
-**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. A task title that does not fit on one line takes two; if it is longer still, point at the cat to read all of it. The names of bots and sub-agents stay on one line. A sign shows its whole title wherever there is room, on two lines if one is not enough; point at one that is still cut to read the rest. With more than one team the bots' sign is one per team; with **Follow Orca's groups** on, those are the groups of Orca's sidebar, in its order. Neither changes anybody's cat or who started whom. Everybody who is working or waiting on you is there, for as long as it lasts, and every bot. The others leave by themselves, whether you open their chat or not:
+**Who is in the hall.** Each agent is a cat with its name, what it runs on and for how long. A task title that does not fit on one line takes two; if it is longer still, point at the cat to read all of it. The names of bots, sub-agents and background tasks stay on one line. A sign shows its whole title wherever there is room, on two lines if one is not enough; point at one that is still cut to read the rest. With more than one team the bots' sign is one per team; with **Follow Orca's groups** on, those are the groups of Orca's sidebar, in its order. Neither changes anybody's cat or who started whom. Everybody who is working or waiting on you is there, for as long as it lasts, and every bot. The others leave by themselves, whether you open their chat or not:
 
 - **Done:** ten minutes after the end. The worker of a bot, at any depth, then walks out; any other agent sits down at rest. When many finish together, only the six latest of each squad stay; the others leave early.
 - **Failed:** the worker of a bot leaves after an hour, any other agent after a day, and its card on the board goes with it. Opening the chat of a failed agent clears the error sooner.
@@ -110,8 +110,9 @@ The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Rest
 |---|---|
 | Cats sitting around one cat, with lights running from it to those at work | that agent started them. The sign over them says how many are working. When a bot leads, it names the chat the bot leads from, as Orca's sidebar does (**Home Chat** for its main one); otherwise, the project most of them work in |
 | Small cats in a circle | the sub-agents of the cat behind them; the paw on its nameplate counts them |
+| A small cat with a gear and a blue nameplate | a background task: a command that chat runs in the background. The paw counts it too. At most 24 small cats are drawn for one chat, sub-agents first; the paw and the details still give the full number. When the command ends the small cat just fades: Orca does not say how it went. Tasks that start or end give no cat another seat |
 | A cat typing, with an icon over it | working. The icon is a guess at the kind of work, from the words of its title |
-| A cat that has stopped writing and reads or thinks | its own turn is over, but its sub-agents or the agents it started are still busy |
+| A cat that has stopped writing and reads or thinks | its own turn is over, but its sub-agents, its background tasks or the agents it started are still busy |
 | A bubble with a question, a warm light and a ring on the floor | waiting on you |
 | A cat with its head in its paws, in red light | it stopped with an error, less than an hour ago (the worker of a bot) or less than a day ago (any other) |
 | A cat getting up and carrying scrolls to another | a real message or result went from one to the other. No cat goes over to another without one |
@@ -127,7 +128,7 @@ The counters at the top (**Needs you**, **Working**, **Error**, **Done**, **Rest
 
 **What sends something.** Only these: an option pressed while **Send choices to** has a bot (or the button that sends several together), **Turn on and send**, **Send reply** and **Send message** (or ⌘/Ctrl Enter in their box), and **Try again** or **Not there, send again** after a send that did not go through or that Orca did not confirm. Everything else in the Guild only shows, or takes you to a chat. See "What it sends, and only when you ask".
 
-**Details.** A click on a cat opens its page: its state, task and latest request, the tool in use, its to-do list, model, effort and context tokens, its pull request, its sub-agents, the agents it started, open items and automations, a box to send it a message (chat agents only) and **Open chat**. Each line is there only when something says it.
+**Details.** A click on a cat opens its page: its state, task and latest request, the tool in use, its to-do list, model, effort and context tokens, its pull request, its sub-agents, its background tasks, the agents it started, open items and automations, a box to send it a message (chat agents only) and **Open chat**. Each line is there only when something says it.
 
 ![The details of the bot that needs an answer, the black and white cat in a green coat: its question with two options as buttons, what it is doing and its latest request](assets/guild-answer-dark.webp)
 

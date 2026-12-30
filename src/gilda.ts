@@ -18,6 +18,8 @@ type ExtraAgente = {
   /** The title of its chat, as in Orca's sidebar; a bot's Home chat has the name of the bot here. */
   chat: string
   aiutanti: { id: string; tipo: 'agente' | 'comando'; nome: string; modello: string; stato: 'lavoro' | 'finito'; da: number | null }[]
+  /** How many more are at work, beyond the `MASSIMO` in `aiutanti`. */
+  altri: { agenti: number; comandi: number }
   sessione: string; chiavi: string[]; modello: string; sforzo: string; contesto: number | null; richiesta: string
   strumento: { nome: string; cosa: string } | null; turno: Turno | null; nonLetto: boolean
   todo: { fatti: number; totale: number; ora: string } | null; domande: Domanda[]; risponde: boolean
@@ -316,8 +318,17 @@ async function operai(cli: Cli, avvii: Map<string, Json>, cursori: string[], ora
   return lavori.map((w): Json => ({ w, ...avvii.get(w.dispatchId) }))
 }
 
-function aiutanti(children: unknown, ora: number, sigle: Map<string, string>): ExtraAgente['aiutanti'] {
-  const attivi: ExtraAgente['aiutanti'] = [], finiti: ExtraAgente['aiutanti'] = []
+/** How many helpers of one chat are told one by one. */
+const MASSIMO = 24
+/** Sub-agents come first, then the background commands, the oldest first: the same ones have a place at every reading. */
+function conPosto(agenti: ExtraAgente['aiutanti'], comandi: ExtraAgente['aiutanti'], finiti: ExtraAgente['aiutanti']): Pick<ExtraAgente, 'aiutanti' | 'altri'> {
+  const a = agenti.slice(0, MASSIMO), f = finiti.slice(0, MASSIMO - a.length)
+  const c = comandi.slice().sort((x, y) => (x.da ?? 0) - (y.da ?? 0)).slice(0, MASSIMO - a.length - f.length)
+  return { aiutanti: [...a, ...c, ...f], altri: { agenti: agenti.length - a.length, comandi: comandi.length - c.length } }
+}
+/** Of a command Orca says only that it runs: one that ended is not told, neither as done nor as failed. */
+function aiutanti(children: unknown, ora: number, sigle: Map<string, string>) {
+  const agenti: ExtraAgente['aiutanti'] = [], comandi: ExtraAgente['aiutanti'] = [], finiti: ExtraAgente['aiutanti'] = []
   for (const c of array(children)) {
     if (!str(c.id) || (c.kind !== 'agent' && c.kind !== 'command')) continue
     const attivo = c.state === 'working' || c.state === 'running'
@@ -329,12 +340,11 @@ function aiutanti(children: unknown, ora: number, sigle: Map<string, string>): E
     }
     const nome = [c.description, c.name, c.operation?.toolName, c.agentType, c.operation?.input].map(x => riga(x, 120)).find(Boolean) || ''
     if (str(c.providerId)) sigle.set(c.providerId, c.id)
-    const elenco = attivo ? attivi : finiti
+    const elenco = !attivo ? finiti : c.kind === 'agent' ? agenti : comandi
     elenco.push({ id: c.id, tipo: c.kind === 'agent' ? 'agente' : 'comando', nome,
       modello: str(c.model), stato: attivo ? 'lavoro' : 'finito', da })
-    if (attivi.length === 24) break
   }
-  return attivi.concat(finiti).slice(0, 24)
+  return conPosto(agenti, comandi, finiti)
 }
 
 function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
@@ -359,7 +369,7 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
     const pr = w.linkedPR, attivo = (g.state || a?.state) === 'working'
     const richiesta = g.botLatestRequest?.from === 'person' ? g.botLatestRequest.text : !w.bot && !g.botLatestRequest && g.prompt
     tutti.set(sessione, {
-      capo: null, chat: riga(g.conversationName || a?.title, 200), aiutanti: aiutanti(g.children, ora, sigle),
+      capo: null, chat: riga(g.conversationName || a?.title, 200), ...aiutanti(g.children, ora, sigle),
       sessione, chiavi: [...chiavi], modello: str(g.model || a?.model), sforzo: str(g.effort || a?.effort),
       contesto: null, richiesta: riga(richiesta, 300), nonLetto: g.activity?.unread === true,
       strumento: attivo && str(g.toolName) ? { nome: g.toolName, cosa: riga(g.toolInput, 120) } : null,
@@ -490,7 +500,12 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
     }
     for (const v of piccoli.values()) if (v.via !== null && v.reso) {
       const a = storici.find(x => x.sessione === v.sessione)
-      if (a && a.aiutanti.length < 24) a.aiutanti = [...a.aiutanti, { ...v.voce, stato: 'finito' }]
+      if (!a) continue
+      // The result of a sub-agent takes the place of the latest command, if there is no other.
+      const di = (f: (x: ExtraAgente['aiutanti'][number]) => boolean) => a.aiutanti.filter(f)
+      const posti = conPosto(di(x => x.tipo === 'agente' && x.stato === 'lavoro'), di(x => x.tipo === 'comando'), [...di(x => x.stato === 'finito'), { ...v.voce, stato: 'finito' }])
+      a.aiutanti = posti.aiutanti
+      a.altri = { agenti: a.altri.agenti, comandi: a.altri.comandi + posti.altri.comandi }
     }
     return { quando: adesso(), agenti: storici, posta: messaggi }
   }

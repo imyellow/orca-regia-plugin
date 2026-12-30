@@ -240,7 +240,7 @@ export class Teatro {
       if (n._h !== h.html) { n._h = h.html; n.innerHTML = h.html }
       if (n.getAttribute('aria-label') !== h.dice) { n.setAttribute('aria-label', h.dice); n.title = h.dice }
       const spento = this.filtro && a.d.stato !== this.filtro
-      n.className = `g-att g-${a.d.stato} g-${a.posto.tipo}${k === this.scelto ? ' scelto' : ''}${spento ? ' spento' : ''}${a.esce ? ' esce' : ''}${a.d.piccolo ? ' g-piccolo' : ''}${a.fuori ? ' g-via' : ''}${due ? ' g-due' : ''}${due?.tronco ? ' g-tronco' : ''}`
+      n.className = `g-att g-${a.d.stato} g-${a.posto.tipo}${k === this.scelto ? ' scelto' : ''}${spento ? ' spento' : ''}${a.esce ? ' esce' : ''}${a.d.piccolo ? ' g-piccolo' : ''}${a.d.comando ? ' g-comando' : ''}${a.fuori ? ' g-via' : ''}${due ? ' g-due' : ''}${due?.tronco ? ' g-tronco' : ''}`
       // Se manca lo spazio di una o due lettere si stringe appena il carattere: i puntini ne occuperebbero di più.
       const { lw = 100, lm = lw, intera = lw } = a.posto, stretta = due ? 1 : lw / intera
       n.style.setProperty('--lw', Math.floor(lw) + 'px'); n.style.setProperty('--lm', Math.ceil(lm) + 'px')

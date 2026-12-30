@@ -113,7 +113,7 @@ test('an actor keeps its metadata and a clean detail separately from the questio
   assert.deepEqual(r, {
     chiave: 'Porto/Research/', nome: 'Research', breve: 'Research', titolo: 'Research', bot: false, botId: null,
     stato: 'aspetta', anche: true, mestiere: 'ricerca', fa: 'Go?', testo: '星'.repeat(599) + '…',
-    capo: null, casa: false, chat: '', dove: 'Porto', aiutanti: [], sotto: 0, attivita: 'lavora', partito: false, cessato: 0, domandaBreve: 'Go?',
+    capo: null, casa: false, chat: '', dove: 'Porto', aiutanti: [], altri: { agenti: 0, comandi: 0 }, sotto: 0, attivita: 'lavora', partito: false, cessato: 0, domandaBreve: 'Go?',
     domanda: 'Go?', da: 0, agente: 'Codex', modello: 'demo', sforzo: 'high', contestoPct: 0,
     sub: 3, ruolo: 'worker', scheda: 'A', inSfondo: true, server: 'Nord', apri: null,
     foto: null, seme: r.seme, personaggio: r.personaggio, variante: r.variante, contesto: null,
@@ -964,6 +964,34 @@ test('worker keeps running commands and agents, then agents finished strictly le
   assert.ok(b.aiutanti.every((x: any) => x.stato === 'lavoro'))
 })
 
+/** Children as `orca worktree ps` gives them. */
+const figlio = (kind: string, id: string, x: Campi = {}) => ({ id, providerId: 'p-' + id, kind, state: 'working', membership: 'live', description: id, firstObservedAt: 5, ...x })
+const figli = (kind: string, n: number, da = 0) => Array.from({ length: n }, (_, i) => figlio(kind, kind[0] + String(i).padStart(2, '0'), { firstObservedAt: da + i }))
+const conFigli = (leggi: () => Campi[], opzioni: Campi = {}) => worker(async args => args[1] === 'ps' ? { worktrees: [{ agents: [{ address: 'w', state: 'working', children: leggi() }] }] } : {}, opzioni).extra
+
+test('24 helpers per chat: sub-agents come before background commands, the oldest first, and who has no place is still counted', async () => {
+  const di = async (children: Campi[]) => (await conFigli(() => children)()).agenti[0]
+  const quanti = (a: any, tipo: string) => a.aiutanti.filter((x: any) => x.tipo === tipo).length
+  const a = await di([...figli('command', 10).reverse(), ...figli('agent', 20)])
+  assert.deepEqual([quanti(a, 'agente'), quanti(a, 'comando'), a.altri], [20, 4, { agenti: 0, comandi: 6 }])
+  assert.deepEqual(a.aiutanti.slice(20).map((x: any) => x.nome), ['c00', 'c01', 'c02', 'c03'])
+  const b = await di([...figli('command', 3), ...figli('agent', 26)])
+  assert.deepEqual([quanti(b, 'agente'), quanti(b, 'comando'), b.altri], [24, 0, { agenti: 2, comandi: 3 }])
+  assert.deepEqual((await di([...figli('agent', 2), ...figli('command', 6)])).altri, { agenti: 0, comandi: 0 })
+  // A sub-agent that has just finished keeps its place too.
+  const c = await conFigli(() => [...figli('command', 24), figlio('agent', 'done', { state: 'done', observedAt: 9000 })], { adesso: () => 10000 })()
+  assert.deepEqual([quanti(c.agenti[0], 'agente'), quanti(c.agenti[0], 'comando'), c.agenti[0].altri], [1, 23, { agenti: 0, comandi: 1 }])
+})
+
+test('a background command that ends is simply gone: Orca does not say how it went, and neither does the hall', async () => {
+  let children = [figlio('command', 'c'), figlio('command', 'd')], ora = 100000
+  const extra = conFigli(() => children, { adesso: () => ora })
+  const quali = async () => (await extra()).agenti[0].aiutanti.map((x: any) => [x.nome, x.tipo, x.stato])
+  assert.deepEqual(await quali(), [['c', 'comando', 'lavoro'], ['d', 'comando', 'lavoro']])
+  children = [figlio('command', 'c', { state: 'done', observedAt: ora })]; ora += 5000
+  assert.deepEqual(await quali(), [])
+})
+
 const presenti = (s: ReturnType<typeof scena>) => s.gruppi.flatMap(g => g.capo ? [g.capo, ...g.attori] : g.attori)
 const terminale = (t: string, stato = 'al lavoro') => ({ nome: t, terminale: t, stato })
 
@@ -1205,14 +1233,14 @@ test('the scene keeps everyone busy and every bot, and only the three latest of 
 
 /* Who leaves the hall, and when. Invented agents: `fa` is how many minutes ago somebody ended. */
 const ADESSO = Date.UTC(2026, 5, 10, 12), MIN = 60000
-type Finto = { t: string; stato?: string; esito?: string | null; fa?: number | null; da?: number | null; capo?: string | null; nonLetto?: boolean; aiutanti?: Campi[]; domande?: Campi[]; campi?: Campi }
+type Finto = { t: string; stato?: string; esito?: string | null; fa?: number | null; da?: number | null; capo?: string | null; nonLetto?: boolean; aiutanti?: Campi[]; altri?: Campi; domande?: Campi[]; campi?: Campi }
 const sala = (gente: Finto[], { ora = ADESSO, partiti, volti, bots = ['Vela'], memoria }: Campi & { bots?: string[] } = {}) => {
   const q = { quando: ora, bot: bots.map((nome, i) => ({ id: 'b' + i, nome, chatHome: { id: 'home' + i } })), progetti: [
     progetto('Bots', bots.map(nome => ({ nome, bot: true, stato: 'fermo' }))),
     progetto('Porto', gente.map(({ t, stato = 'fermo', da = null, campi }) => ({ nome: t, terminale: t, stato, da, ...campi })))
   ] }
-  const extra = { quando: ora, agenti: [...bots.map((_, i) => ({ sessione: 'home' + i })), ...gente.map(({ t, stato, esito, fa = null, capo = null, nonLetto = true, aiutanti = [], domande = [] }) => ({
-    sessione: t, capo, nonLetto, aiutanti, domande,
+  const extra = { quando: ora, agenti: [...bots.map((_, i) => ({ sessione: 'home' + i })), ...gente.map(({ t, stato, esito, fa = null, capo = null, nonLetto = true, aiutanti = [], altri, domande = [] }) => ({
+    sessione: t, capo, nonLetto, aiutanti, altri, domande,
     turno: esito === null ? null : { esito: esito ?? (stato === 'al lavoro' ? 'corso' : 'riuscito'), da: ADESSO - 9e8, fine: fa === null ? null : ADESSO - fa * MIN }
   }))] }
   const s: any = scena(q, { ora, extra, partiti, volti, memoria }), vista: any = recenti(s)
@@ -1254,6 +1282,17 @@ test('the time runs by itself, to the second, and at any depth below a bot; the 
   const q = { quando: ADESSO, bot: [{ id: 'b0', nome: 'Vela', figli: [{ chiave: 't:x' }] }], progetti: [progetto('Porto', [avatar, { nome: 'x', terminale: 'x', stato: 'finito', daSecondi: 540 }])] }
   const quanti = (ora: number) => presenti(recenti(scena(q, { ora })) as any).length
   assert.deepEqual([quanti(ADESSO + 59000), quanti(ADESSO + 60000)], [2, 1])
+})
+
+test('from what Orca lists to the hall: a bot worker whose turn ended long ago stays while its background command runs, and leaves with it', async () => {
+  let children: Campi[] = [figlio('command', 'c')], ora = ADESSO
+  const { extra } = worker(async args => args[1] === 'ps' ? { worktrees: [{ bot: 'Vela', botHome: true, agents: [{ orcaSessionId: id, paneKey: pannello(id) }] },
+    { agents: [{ orcaSessionId: 'x', address: 'x', state: 'done', parentPaneKey: pannello(id), mainAgent: { state: 'done', outcome: 'success', startedAt: ADESSO - 900 * MIN, completedAt: ADESSO - 600 * MIN }, children }] }] } : {}, { adesso: () => ora })
+  const q = { bot: [{ ...bot, chatHome: { id } }], progetti: [progetto('Bots', [avatar]), progetto('Porto', [terminale('x', 'finito')])] }
+  const chi = async () => (recenti(scena(q, { ora, extra: await extra() })) as any).gruppi.flatMap((g: any) => g.attori.map((a: any) => a.chiave)).filter((k: string) => k === 'x')
+  assert.deepEqual(await chi(), ['x'])
+  children = []; ora += 5000
+  assert.deepEqual(await chi(), [])
 })
 
 test('who still has something going on stays, however old its last turn, and so does whoever sent it', () => {
@@ -1690,6 +1729,108 @@ test('the hall mirrors dispatch: the leader in the middle, one thread per member
   }
 })
 
+/* Background tasks: a chat's running commands, as small cats by the chat that started them. */
+const compito = (id: string, x: Campi = {}) => ({ id, tipo: 'comando', stato: 'lavoro', nome: 'Task ' + id, modello: '', da: ADESSO - 3 * MIN, ...x })
+const sotto = (id: string, x: Campi = {}) => ({ id, tipo: 'agente', stato: 'lavoro', nome: 'Helper ' + id, modello: 'claude-sonnet-5-6', da: ADESSO - 5 * MIN, ...x })
+
+test('every running background command is a small cat by its chat, with a mark and a word that tell it from a sub-agent', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: ADESSO })
+  for (const [lingua, compiti, uno, tre] of [['en', 'Background tasks', 'Background task', '3 background tasks running'], ['zh-CN', '后台任务', '后台任务', '3 个后台任务运行中']] as const) {
+    const r = sala([{ t: 'x', stato: 'al lavoro', aiutanti: [compito('b'), sotto('s'), compito('a', { da: ADESSO - 9 * MIN }), compito('n', { nome: '' })] }])
+    const g = vista(lingua, { attori: new Map([['x', r.di('x')]]) }), x = g.conPiccoli(r.vista.gruppi.find((q: any) => q.capo?.chiave === 'x')).capo
+    assert.deepEqual(x.piccoli.map((k: any) => [k.nome, Boolean(k.comando), k.stato]), [['Task a', true, 'lavoro'], ['Helper s', false, 'lavoro'], ['Task b', true, 'lavoro'], [uno, true, 'lavoro']])
+    const [a, s] = x.piccoli.map((k: any) => g.targa(k))
+    assert.ok(a.html.includes('g-compito') && !s.html.includes('g-compito'))
+    assert.deepEqual(a.dice.split('\n'), ['Task a', uno + ' · x', testo(lingua).stati.lavoro + ' · ' + testo(lingua).durata(9 * MIN)])
+    assert.ok(!s.dice.includes(uno))
+    // The paw, the tooltip and the details agree with the hall.
+    const targa = g.targa(x)
+    assert.ok(targa.html.includes('<i class="g-zampe">4</i>'), targa.html)
+    assert.ok(targa.dice.includes(tre) && targa.dice.includes(testo(lingua).libro.subConta(1)), targa.dice)
+    const c = Object.assign(g, { q: r.q, s: { richieste: [] } }).contorno(x)
+    assert.deepEqual([c.sub.map((k: any) => k.cosa), c.compiti.map((k: any) => [k.cosa, k.da])], [['Helper s'], [['Task b', ADESSO - 3 * MIN], ['Task a', ADESSO - 9 * MIN], [uno, ADESSO - 3 * MIN]]])
+    assert.equal(testo(lingua).libro.comandi, compiti)
+  }
+})
+
+test('a table of words says each thing once: a key written twice would silently take the place of the first', async () => {
+  const righe = (await readFile(new URL('../panel/gilda/testi.js', import.meta.url), 'utf8')).split('\n')
+  const dentro = (da: number) => righe.slice(da, righe.findIndex((r, i) => i > da && /^    }/.test(r))).join('\n')
+  const libri = righe.flatMap((r, i) => /^    libro: \{/.test(r) ? [dentro(i + 1)] : [])
+  assert.equal(libri.length, 2)
+  for (const l of libri) { const chiavi = [...l.matchAll(/(?:^|, |^ +)([a-zA-Z]+): /gm)].map(m => m[1]); assert.deepEqual(chiavi, [...new Set(chiavi)]) }
+})
+
+test('of helpers that are not drawn the paw, the tooltip and the details still give the true number', () => {
+  const aiutanti = [...Array.from({ length: 20 }, (_, i) => sotto('s' + i)), ...Array.from({ length: 4 }, (_, i) => compito('c' + i))]
+  const r = sala([{ t: 'x', stato: 'al lavoro', aiutanti, altri: { agenti: 0, comandi: 6 } }]), g = vista('en', { attori: new Map([['x', r.di('x')]]), q: r.q })
+  const x = g.conPiccoli(r.vista.gruppi.find((q: any) => q.capo?.chiave === 'x')).capo, targa = g.targa(x)
+  assert.equal(x.piccoli.length, 24)
+  assert.ok(targa.html.includes('<i class="g-zampe">30</i>'))
+  assert.ok(targa.dice.includes('20 sub-agents running') && targa.dice.includes('10 background tasks running'), targa.dice)
+  assert.deepEqual(g.contorno(x).altri, { agenti: 0, comandi: 6 })
+})
+
+test('a background command starts no squad: whoever has only those stays where it was, beside the others', () => {
+  const prova = (aiutanti: Campi[]) => sala([{ t: 'a', stato: 'al lavoro' }, { t: 'x', stato: 'al lavoro', aiutanti }, { t: 'z', stato: 'al lavoro' }]).vista.gruppi.map((g: any) => [g.id, g.attori.map((a: any) => a.chiave)])
+  assert.deepEqual(prova([compito('c')]), prova([]))
+})
+
+/** The order of the seats: the squads as they come, and of everybody who is in front, behind, left or right of whom in the same squad. */
+const ordineDi = (p: any) => {
+  const grandi = [...p.posti.values()].filter((q: any) => !q.a.piccolo), file = new Map<any, any[]>()
+  for (const q of grandi) file.set(q.g.id, [...(file.get(q.g.id) || []), q])
+  return [...file].map(([id, v]) => {
+    // Desks of one row differ by a few pixels, those of two rows by much more.
+    const righe: any[][] = []
+    for (const q of v.sort((a, b) => a.terra - b.terra)) (righe.length && q.terra - righe.at(-1)![0].terra < 45 * p.s ? righe.at(-1)! : righe[righe.push([]) - 1]).push(q)
+    return [id, righe.map(r => r.sort((a, b) => a.x - b.x).map(q => q.a.chiave + q.tipo))]
+  }).sort()
+}
+/** The same hall with background tasks for some of those at work: how many, `quanti` says. */
+const conCompiti = (gruppi: any[], quanti: (n: number) => number, fresco = false) => {
+  let n = 0
+  const da = (a: any) => { const k = a && a.stato !== 'riposo' ? quanti(n++) : 0; return k ? { ...a, piccoli: [...a.piccoli, ...Array.from({ length: k }, (_, i) => ({ chiave: `sub:${a.chiave}:c${i}`, padre: a.chiave, piccolo: true, comando: true, fresco, stato: 'lavoro', seme: a.seme + i * 31 }))] } : a }
+  return gruppi.map(g => ({ ...g, capo: da(g.capo), attori: g.attori.map(da) }))
+}
+
+test('background tasks that start or end give nobody another seat, at any width, and their kittens sit apart from each other', () => {
+  const sala600 = { ...sale(), bot: [{ id: 'b', nome: 'Bots', capo: null, attori: Array.from({ length: 6 }, (_, i) => persona('bot' + i, i < 3 ? 'lavoro' : 'finito')) }] }
+  const modi: Record<string, (n: number) => number> = { uno: n => Number(n === 1), sei: n => n % 5 === 2 ? 6 : 0, tutti: n => 1 + n % 3, folla: n => n === 0 ? 24 : 0 }
+  for (const [nome, gruppi] of Object.entries(sala600)) for (const W of [330, 476, 900, 1290, 1920]) {
+    const prima = disponi({ gruppi, W, alt: 760 }), era = ordineDi(prima)
+    for (const [modo, quanti] of Object.entries(modi)) {
+      const con = conCompiti(gruppi, quanti, modo === 'uno'), p = disponi({ gruppi: con, W, alt: 760 }), dove = `${nome} ${W} ${modo}`
+      assert.deepEqual(ordineDi(p), era, dove)
+      // One that has just started changes nobody's size either.
+      if (modo === 'uno') assert.equal(p.s, prima.s, dove)
+      const v = [...p.posti.values()] as any[], attesi = con.flatMap(g => [g.capo, ...g.attori]).filter(Boolean).flatMap((a: any) => [a.chiave, ...a.piccoli.map((k: any) => k.chiave)])
+      assert.deepEqual([...p.posti.keys()].sort(), attesi.sort(), dove)
+      for (const a of v) assert.ok(a.x > 14 && a.x < W - 14 && a.y > 60 && a.y + a.targa < p.H - 14, `${dove} ${a.a.chiave} ${a.x} ${a.y} ${p.H}`)
+      for (let i = 0; i < v.length; i++) for (let j = i + 1; j < v.length; j++) assert.ok(Math.abs(v[i].x - v[j].x) > 36 * p.s || Math.abs(v[i].y - v[j].y) > 30 * p.s, `${dove} ${v[i].a.chiave} ${v[j].a.chiave} ${(v[i].x - v[j].x) / p.s} ${(v[i].y - v[j].y) / p.s}`)
+      // Each circle holds its own kittens and nobody else's, below the desk of whoever started them.
+      for (const c of p.cerchi as any[]) for (const q of v) if (q.a.piccolo) {
+        const dentro = Math.abs(q.x - c.x) < c.w / 2 && Math.abs(q.y - c.y) < c.h / 2
+        if (q.a.padre === c.di) assert.ok(Math.abs(q.x - c.x) <= c.w / 2 && q.y > p.posti.get(c.di)!.terra && q.y <= c.y + c.h / 2 + 4, `${dove} ${q.a.chiave}`)
+        else assert.ok(!dentro, `${dove} ${q.a.chiave} in ${c.di}`)
+      }
+    }
+  }
+})
+
+test('a background command changes the size of the hall only once it has run for a minute', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: ADESSO })
+  const fresco = (da: number | null) => { const r = sala([{ t: 'x', stato: 'al lavoro', capo: 'home0', aiutanti: [compito('c', { da }), sotto('s', { da })] }]); return vista('en').conPiccoli(r.vista.gruppi[0]).attori[0].piccoli.map((k: any) => k.fresco) }
+  assert.deepEqual([fresco(ADESSO - MIN + 1), fresco(ADESSO - MIN), fresco(null)], [[true, false], [false, false], [false, false]], 'a start nobody knows is an old one')
+})
+
+test('who rests with a background task still running stays at a desk with it, not in an armchair without', () => {
+  const capo = persona('b1', 'riposo'), con = conCompiti([{ id: 'b', nome: 'Bots', capo: null, attori: [persona('b0')] }], () => 2)[0].attori[0].piccoli
+  const p = disponi({ gruppi: [{ id: 'b', nome: 'Bots', capo: null, attori: [{ ...capo, piccoli: con }, persona('b2', 'riposo')] }] as any, W: 900, alt: 760 })
+  assert.deepEqual(['b1', 'b2'].map(k => p.posti.get(k)!.tipo), ['banco', 'sedia'])
+  assert.equal([...p.posti.values()].filter((q: any) => q.tipo === 'terra').length, 2)
+})
+
 /** Il mobile (non il proprio) in cui sta coi piedi, se ce n'è uno: con un filo di tolleranza sui bordi. */
 const dentroUnMobile = (p: any, chi: string, x: number, y: number) => p.arredi.find((o: any) => {
   const [m, su, giu] = ingombro(o, p.s), f = 3 * p.s
@@ -1841,6 +1982,7 @@ class Nodo {
     return this.tutti().filter(n => classi.split('.').filter(Boolean).every(c => n.className.split(' ').includes(c)) && (!k || (v === undefined ? k in n.attributi : n.attributi[k] === v)))
   }
   querySelector(s: string) { return this.querySelectorAll(s)[0] ?? null }
+  closest() { return null }
 }
 const pagina = (t: any) => {
   const g = globalThis as any, prima = Object.fromEntries(['document', 'ResizeObserver'].map(k => [k, Object.getOwnPropertyDescriptor(g, k)]))
@@ -1870,6 +2012,18 @@ const veroWorker = async (spedisci: (testo: string) => any) => {
   await w.extra()
   return w
 }
+
+test('the details list the background tasks under their own title with their time, and count those not listed', t => {
+  pagina(t)
+  const libro: any = new Libro(new Nodo('div') as any, {}), ora = Date.now(), T = testo('en')
+  const compiti = Array.from({ length: 8 }, (_, i) => ({ cosa: 'Task ' + i, da: ora - 9 * MIN }))
+  libro.elenchi({ sub: 0 }, { sub: [{ cosa: 'Helper', modello: 'claude-opus-5-6', da: ora - 5 * MIN }], compiti, altri: { agenti: 0, comandi: 3 } }, ora, T)
+  assert.equal(libro.sub.el.textContent, 'Sub-agentsHelperOpus 5.6 · 5m')
+  assert.equal(libro.compiti.el.textContent, 'Background tasks' + [0, 1, 2, 3, 4, 5].map(i => `Task ${i}9m`).join('') + '5 more')
+  assert.equal(libro.compiti.el.hidden, false)
+  libro.elenchi({ sub: 0 }, { sub: [], compiti: [], altri: { agenti: 0, comandi: 0 } }, ora, T)
+  assert.deepEqual([libro.sub.el.hidden, libro.compiti.el.hidden], [true, true])
+})
 
 test('Answer again sends the new text, and what the page calls sent was really sent', async t => {
   pagina(t)
@@ -2385,9 +2539,23 @@ test('ten minutes after its end the worker of a bot walks out once, with no news
   assert.ok(g.partiti.size === 20)
 })
 
+test('the kitten of a background command that ended fades at its place like a sub-agent that is gone: no cheer, no result carried', t => {
+  const { teatro, mostra } = palcoFinto(t)
+  const gente = (...aiutanti: Campi[]): Finto[] => [{ t: 'x', stato: 'al lavoro', capo: 'home0', aiutanti }]
+  mostra(gente(compito('a'), compito('b'), sotto('s')))
+  const x = teatro.attori.get('x'), a = teatro.attori.get('sub:x:a'), s = teatro.attori.get('sub:x:s')
+  assert.ok(a && s && teatro.attori.get('sub:x:b'))
+  let feste = 0
+  teatro.vita.finito = () => { feste++ }
+  mostra(gente(compito('b')), 5000)
+  for (const k of [a, s]) assert.deepEqual([k.esce, k.fila.length], [true, 0])
+  assert.deepEqual([feste, teatro.vita.posta.length, x.esce], [0, 0, false])
+  assert.ok(!teatro.attori.get('sub:x:b').esce)
+})
+
 test('at rest at a side table or on its feet, it still leaves by the door', t => {
   const { teatro, mostra } = palcoFinto(t)
-  const gente = (lavora: boolean): Finto[] => [{ t: 'x', fa: 90, capo: 'home0', aiutanti: lavora ? [{ id: 'c', tipo: 'comando', stato: 'lavoro' }] : [] }, ...serie(12, 'w', () => ({ stato: 'al lavoro', capo: 'home0' }))]
+  const gente = (lavora: boolean): Finto[] => [{ t: 'x', fa: 90, capo: 'home0', campi: { subAttivi: lavora ? 1 : 0 } }, ...serie(12, 'w', () => ({ stato: 'al lavoro', capo: 'home0' }))]
   mostra(gente(true))
   const x = teatro.attori.get('x')
   assert.deepEqual([x.d.stato, x.posto.tipo], ['riposo', 'sedia'])
