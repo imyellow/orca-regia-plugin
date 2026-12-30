@@ -27,7 +27,8 @@ type ExtraAgente = {
 }
 /** A message one agent really sent another: a session, or `session/child` for a sub-agent. Never its text. */
 type Messaggio = { id: string; da: string; a: string; quando: number }
-type Extra = { quando: number; agenti: ExtraAgente[]; posta: Messaggio[] }
+/** `letto`: when the reading of who sent whom began. Of whoever was listed later, a missing parent says nothing. */
+type Extra = { quando: number; letto: number; agenti: ExtraAgente[]; posta: Messaggio[] }
 /** A sub-agent seen at work. Orca drops it from the list the moment it ends: `via` is when, `reso` whether it left an answer. */
 type Visto = { sessione: string; sigla: string; voce: ExtraAgente['aiutanti'][number]; via: number | null; reso: boolean }
 /**
@@ -468,13 +469,18 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
   }
 
   async function carica(): Promise<Extra> {
-    const cli = await esecutore()
+    const inizio = adesso(), cli = await esecutore()
     const workers = operai(cli, avvii, cursori, adesso())
     const [lista, ps] = await Promise.all([cli(['agent', 'list']).catch(() => null), cli(['worktree', 'ps', '--limit', '300']).catch(() => null)])
     if (!lista && !ps) { await workers; throw new Error('CLI') }
     const { agenti, spazi, sigle } = unisci(array(lista?.agents), array(ps?.worktrees), casa, adesso())
     // A failed listing says nothing about who has finished.
     if (ps) segna(agenti, sigle, adesso())
+    // Nor about who sent whom: only the listing of the workspaces tells that, and the helpers. What it last said stays.
+    else for (const a of agenti) {
+      const prima = ultimo?.agenti.find(x => x.sessione === a.sessione)
+      if (prima) Object.assign(a, { capo: prima.capo, aiutanti: prima.aiutanti.filter(x => x.stato === 'lavoro'), altri: prima.altri })
+    }
     // Keep asynchronous history independent of CLI completion order.
     const storici = agenti.map(a => ({ ...a }))
     const storia = database && agenti.length ? localeExtra(database, storici, leggi, sigle, [...piccoli.values()], adesso()).catch(() => []) : null
@@ -507,7 +513,7 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
       a.aiutanti = posti.aiutanti
       a.altri = { agenti: a.altri.agenti, comandi: a.altri.comandi + posti.altri.comandi }
     }
-    return { quando: adesso(), agenti: storici, posta: messaggi }
+    return { quando: adesso(), letto: ps ? inizio : ultimo?.letto ?? 0, agenti: storici, posta: messaggi }
   }
 
   function extra() {

@@ -157,7 +157,7 @@ function prepara(gruppi) {
   const squadre = [], pausa = []
   for (const g of gruppi) {
     // Who still has kittens at work stays at a desk with them: an armchair has no room for a circle.
-    const svegli = g.attori.filter((a) => !dorme(a) || a.piccoli?.length), capoSveglio = g.capo && (!dorme(g.capo) || svegli.length || g.capo.piccoli?.length)
+    const svegli = g.attori.filter((a) => !dorme(a) || a.piccoli?.length), capoSveglio = g.capo && (!dorme(g.capo) || g.tiene || svegli.length || g.capo.piccoli?.length)
     if (!svegli.length && !capoSveglio) { for (const a of [g.capo, ...g.attori]) if (a) pausa.push({ a, g }); continue }
     // Chi dorme resta con la sua squadra se è piccola; se no va a sedersi con gli altri che riposano.
     let con = g.capo && g.attori.length <= 10 ? g.attori : svegli

@@ -2498,6 +2498,128 @@ function palcoFinto(t: any) {
   return { g, teatro, vestiti, mostra: (gente: Finto[], dopo = 0) => { ora = ADESSO + dopo; const { q, extra } = sala(gente, { ora }); Object.assign(g, { q, extra }); g.disegna() } }
 }
 
+/**
+ * Two readings that do not agree: `quadro` lists who is there (`t`, also with `capo` as the session of who sent it),
+ * `extra` says who sent whom. `legge(presenti, noti, secondi, letto)`: at that second the first lists `presenti`, and the
+ * last good reading of the second, begun at `letto`, knows `noti`. Two bots, Vela (home0) and Alba (home1).
+ */
+function dueLetture(t: any) {
+  const { g, teatro } = palcoFinto(t), bots = ['Vela', 'Alba']
+  type Chi = { t: string; capo?: string | null; stato?: string; domanda?: boolean }
+  return { g, teatro, legge: (presenti: Chi[], noti: Chi[], secondi: number, letto = secondi) => {
+    const ora = ADESSO + secondi * 1000, vero = Date.now
+    Date.now = () => ora
+    try {
+      g.q = { quando: ora, bot: bots.map((nome, i) => ({ id: 'b' + i, nome, chatHome: { id: 'home' + i }, figli: presenti.filter(x => x.capo === 'home' + i).map(x => ({ chiave: 't:' + x.t })) })),
+        attese: presenti.filter(x => x.domanda).map(x => ({ chiave: x.t, origine: 'agente', chi: x.t, dove: 'Porto', titolo: 'May I?', domanda: null, da: ora, apri: { terminale: x.t } })),
+        progetti: [progetto('Bots', bots.map(nome => ({ nome, bot: true, stato: 'al lavoro' }))), progetto('Porto', presenti.map(x => ({ nome: x.t, terminale: x.t, stato: x.domanda ? 'aspetta te' : x.stato ?? 'al lavoro' })))] }
+      g.extra = { quando: ADESSO + letto * 1000 + 400, letto: ADESSO + letto * 1000, agenti: [{ sessione: 'home0' }, { sessione: 'home1' }, ...noti.map(x => ({ sessione: x.t, capo: x.capo ?? null }))] }
+      g.disegna()
+    } finally { Date.now = vero }
+    // Who sits where: the squads by id, with whoever leads and the members in the order of their seats.
+    return Object.fromEntries([...g.file].map(([k, v]: any) => [k, v.join()]))
+  } }
+}
+const VELA = 'capo:bot:Bots/Vela', a0 = { t: 'a', capo: 'home0' }, w0 = { t: 'w', capo: 'home0' }
+
+test('a new worker comes in only when it is known who sent it, straight into the right squad', t => {
+  for (const nota of [[], [{ t: 'w', capo: null }]]) {
+    const { legge, teatro } = dueLetture(t)
+    const prima = legge([a0], [a0], 0)
+    assert.deepEqual(prima, { [VELA]: 'a', 'Bots:0': 'bot:Bots/Alba' })
+    // The reading of who sent whom began before the worker was listed: it does not know it, or not its parent.
+    assert.deepEqual(legge([a0, w0], [a0, ...nota], 4, 3), prima)
+    assert.equal(teatro.attori.has('w'), false)
+    assert.deepEqual(legge([a0, w0], [a0, w0], 9), { ...prima, [VELA]: 'a,w' })
+    assert.ok(teatro.attori.get('w').fila !== undefined && !teatro.attori.get('w').esce)
+  }
+})
+
+test('the chat that sent it keeps its table meanwhile, also when the only worker it had is gone', t => {
+  const { legge, teatro } = dueLetture(t)
+  const prima = legge([a0], [a0], 0), capo = teatro.attori.get('bot:Bots/Vela'), posto = [capo.posto.tipo, capo.posto.x]
+  assert.deepEqual(legge([w0], [], 4, 3), { ...prima, [VELA]: '' })
+  assert.deepEqual([capo.posto.tipo, capo.posto.g.id], ['tavola', VELA])
+  assert.deepEqual(legge([w0], [w0], 9), { ...prima, [VELA]: 'w' })
+  assert.deepEqual([capo.posto.tipo, capo.posto.x], posto)
+  // With nobody waited for, a squad without workers is over at once.
+  assert.deepEqual(legge([], [], 14), { 'Bots:0': 'bot:Bots/Alba,bot:Bots/Vela' })
+})
+
+test('a bot that sends its first worker moves once, to the head of its squad, and no other bot moves for it', t => {
+  const { legge } = dueLetture(t)
+  const prima = legge([], [], 0)
+  assert.deepEqual(legge([w0], [], 4, 3), prima)
+  assert.deepEqual(legge([w0], [w0], 9), { [VELA]: 'w', 'Bots:0': 'bot:Bots/Alba' })
+})
+
+test('the other way round, known before it is listed: nothing moves, then it is in the right squad at once', t => {
+  const { legge } = dueLetture(t)
+  const prima = legge([a0], [a0], 0)
+  assert.deepEqual(legge([a0], [a0, w0], 4), prima)
+  assert.deepEqual(legge([a0, w0], [a0, w0], 8, 4), { ...prima, [VELA]: 'a,w' })
+  // And at the end: the reading that lost it comes first. It stays where it was until it is not listed any more.
+  assert.deepEqual(legge([a0, w0], [a0], 12), { ...prima, [VELA]: 'a,w' })
+  assert.deepEqual(legge([a0], [a0], 16), prima)
+})
+
+test('a worker started by a worker waits with it, and never sits down without it', t => {
+  const { legge } = dueLetture(t), figlia = { t: 'y', capo: 'w' }
+  const prima = legge([a0], [a0], 0)
+  assert.deepEqual(legge([a0, w0, figlia], [a0], 4, 3), prima)
+  assert.deepEqual(legge([a0, w0, figlia], [a0, { t: 'w' }, figlia], 5, 3), prima, 'its own parent is known, and is not there yet')
+  assert.deepEqual(legge([a0, w0, figlia], [a0, w0, figlia], 9), { ...prima, [VELA]: 'a,w,y' })
+})
+
+test('while who sent whom cannot be read the worker is held for half a minute at most, and nobody else moves', t => {
+  const { legge } = dueLetture(t)
+  const prima = legge([a0], [a0], 0)
+  for (const s of [4, 9, 14, 19, 24, 29, 33.9]) assert.deepEqual(legge([a0, w0], [a0], s, 3), prima, String(s))
+  // Nothing says which chat of the bot it was: it is shown where it works, under nobody.
+  assert.deepEqual(legge([a0, w0], [a0], 34, 3), { ...prima, 'Porto:0': 'w' })
+  assert.deepEqual(legge([a0, w0], [a0, w0], 60), { ...prima, [VELA]: 'a,w' })
+})
+
+test('whoever has nobody above comes in as soon as that is known, and what waits for the person is on the board at once', t => {
+  const { legge, g } = dueLetture(t), solo = { t: 'solo' }, chiede = { ...w0, domanda: true }
+  const prima = legge([], [], 0)
+  assert.deepEqual(legge([solo], [solo], 4), { ...prima, 'Porto:0': 'solo' }, 'read after it was listed: truly nobody')
+  assert.deepEqual(legge([solo, { t: 'fuori' }], [solo], 9), { ...prima, 'Porto:0': 'solo,fuori' }, 'and so who is not in that reading at all')
+  assert.deepEqual(legge([solo, { t: 'fuori' }, chiede], [solo], 14, 12), { ...prima, 'Porto:0': 'solo,fuori' })
+  assert.deepEqual(g.s.richieste.map((r: any) => [r.chi, r.titolo]), [['w', 'May I?']])
+})
+
+test('the question of a worker still held is not given to a namesake that is in the hall', t => {
+  const { legge, g } = dueLetture(t), gemelli = (q: any) => { for (const a of q.progetti[1].agenti) a.nome = 'Same title'; for (const x of q.attese) x.chi = 'Same title'; return q }
+  legge([a0], [a0], 0)
+  legge([a0, { ...w0, domanda: true }], [a0], 4, 3)
+  const s: any = scena(gemelli(structuredClone(g.q)), { ora: g.q.quando, extra: g.extra, memoria: g.memoria, file: g.file })
+  assert.deepEqual(s.richieste.map((r: any) => [r.titolo, r.chiave, r.apri.terminale]), [['May I?', null, 'w']])
+  assert.equal(s.gruppi.find((x: any) => x.id === VELA).attori[0].stato, 'lavoro')
+})
+
+test('opening the hall never keeps back those already there, only a worker of a bot that is not known yet', t => {
+  const { legge } = dueLetture(t)
+  assert.deepEqual(legge([a0, { t: 'solo' }, w0], [a0, { t: 'solo' }], 0, -2), { [VELA]: 'a', 'Bots:0': 'bot:Bots/Alba', 'Porto:0': 'solo' })
+})
+
+test('when only the listing of the workspaces fails, everybody keeps the parent and the helpers read before', async () => {
+  let ora = ADESSO, guasto = false, figli_: Campi[] = [figlio('command', 'c'), figlio('agent', 'k')]
+  const { extra } = worker(async args => {
+    if (args[1] === 'list') return { agents: [{ ...chat, paneKey: pannello(id) }, { ...chat, orcaSessionId: altro }] }
+    if (args[1] !== 'ps') return {}
+    if (guasto) throw new Error('timeout')
+    return { worktrees: [{ agents: [{ orcaSessionId: id, paneKey: pannello(id), children: figli_ }, { orcaSessionId: altro, parentPaneKey: pannello(id) }] }] }
+  }, { adesso: () => ora })
+  const visto = async () => { const x = await extra(); return { letto: x.letto, chi: Object.fromEntries(x.agenti.map((a: any) => [a.sessione, [a.capo, a.aiutanti.map((k: any) => k.id).sort().join()]])) } }
+  const prima = await visto()
+  assert.deepEqual(prima, { letto: ora, chi: { [id]: [null, 'c,k'], [altro]: [id, ''] } })
+  guasto = true
+  for (let i = 0; i < 3; i++) { ora += 5000; assert.deepEqual(await visto(), prima, 'and it says that this is as old as the last good one') }
+  guasto = false; figli_ = []; ora += 5000
+  assert.deepEqual(await visto(), { letto: ora, chi: { [id]: [null, ''], [altro]: [id, ''] } })
+})
+
 test('a chat at rest that has no place any more fades at its seat; who is really gone leaves by the door', t => {
   const { teatro, mostra } = palcoFinto(t)
   const gente: Finto[] = [...serie(3, 'r', i => ({ fa: 9.7 - i * 0.1 })), { t: 'letto', fa: 9.9 }, { t: 'chiuso', fa: 9 }]

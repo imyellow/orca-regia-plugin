@@ -157,7 +157,7 @@ export class Gilda {
     this.intesta()
     if (!this.q) { this.scrivi(this.guasto ? 'errore' : 'carica'); return }
     const ora = Date.now(), memoria = (this.memoria = continuita(this.memoria, this.q, this.extra))
-    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria, consegne: this.consegne, partiti: this.partiti })
+    const leggi = () => scena(this.q, { ora, extra: this.extra, volti: this.volti, memoria, consegne: this.consegne, partiti: this.partiti, file: this.file })
     // La scheda conosce tutti; in scena va solo chi conta adesso.
     let s = leggi(), vista = recenti(s)
     if (this.gatti(s, vista)) { s = leggi(); vista = recenti(s) }
