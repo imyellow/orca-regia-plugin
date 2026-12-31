@@ -27,6 +27,7 @@ import { posix, win32 } from 'node:path'
 import { botDeiServer, INIZIO_CHIAVI, soloBotDeiServer, vociDelRegistro, vociDellaTabella, type BotDiServer, type Voce } from './deposito'
 import { avatarDi, botUnici, ID_CHAT, leggiAgente, leggiSforzo, NOME_SERVER, OGGETTO_PRIORITA, OGGETTO_REGOLA, oggettoScelta, serverDi, serverLetto, serverNoti, type CliGrezza, type FotoBot, type FotoSua, type ServerNoto, type SforzoWorker, type StatoLetto } from './norma'
 import type { SceltaInviata } from './protocol'
+import { conNascosti, trovaNascosti, type Nascosto } from './nascosti'
 
 /** Gli unici comandi che il plugin lancia. `{bot}` è l'id di un bot preso da `bot list`: il nome può cambiare e portare un'emoji, l'id no. */
 export const COMANDI = {
@@ -35,6 +36,8 @@ export const COMANDI = {
   lavori: ['bot', 'work', 'list', '--bot', '{bot}'],
   chat: ['bot', 'chats', '--bot', '{bot}'],
   schede: ['worktree', 'ps', '--limit', '300'],
+  // Gli agenti di questo computer, anche quelli nelle schede che Orca tiene nascoste e che `worktree ps` non dà (nascosti.ts).
+  agenti: ['agent', 'list'],
   automazioni: ['automations', 'list'],
   posta: ['orchestration', 'inbox', '--limit', '40', '--full'],
   // I worker di orchestrazione con lo stato della loro consegna: dice quali agenti sono stati avviati, e com'è finita.
@@ -619,6 +622,8 @@ export type MemoriaCli = {
   lenti: Record<string, number>
   /** Per posto (questo computer e ogni server abbinato letto), l'ultima risposta buona: un server che tace resta a schermo com'era. */
   posti: Record<string, DiPosto>
+  /** Gli agenti di questo computer che nessuna scheda elenca, all'ultima lettura. */
+  nascosti: Nascosto[]
   /** I server abbinati che non hanno risposto, e quando: per un minuto non gli si chiede niente. «refresh» li richiede comunque. */
   muti: Record<string, number>
   /**
@@ -646,7 +651,7 @@ export type MemoriaCli = {
   /** Le consegne la cui `worker-show` non ha risposto (scadenza, CLI che non c'è, risposta guasta), e quando: si riprovano dopo `RIPROVA_SFORZO_MS`. */
   sforziFalliti: Map<string, number>
 }
-export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map() })
+export const memoriaCli = (): MemoriaCli => ({ buono: null, grezza: null, turno: 0, ultima: null, lista: null, sonda: null, lenti: {}, posti: {}, nascosti: [], muti: {}, zitti: {}, sentiti: {}, noti: [], deiServer: [], assenti: [], sforzi: new Map(), sforziInFila: [], sforziInVolo: new Set(), sforziFalliti: new Map() })
 
 /** Quante `worker-show` insieme, al massimo: ognuna costa più di mezzo secondo, e non deve pesare sui giri. */
 export const SFORZI_INSIEME = 2
@@ -907,9 +912,16 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
     if (r) posti[posto] = { ...p, [cosa]: (r[CAMPO[cosa]] ?? []).map((x: any) => (cosa === 'schede' && x && typeof x === 'object' ? { ...x, _server: posto || undefined } : x)) }
     return r
   }
+  // Prima gli agenti, poi le schede: chi nasce in mezzo è già tra le schede, e non passa per nascosto.
+  const leggiQui = async (): Promise<any> => {
+    const lista = await prova('agenti')
+    const r = await diPosto(QUI, 'schede')
+    mem.nascosti = trovaNascosti(tieni(QUI).schede, Array.isArray(lista?.agents) ? lista.agents : null, mem.nascosti)
+    return r
+  }
   // Con i server accesi le schede di questo computer si leggono per prime: la loro risposta dice quali server ha
   // lasciato fuori. Spenti, restano al loro posto, e nessun comando va a un server.
-  let qui: any = scelta ? await diPosto(QUI, 'schede') : null
+  let qui: any = scelta ? await leggiQui() : null
   let noti = scelta ? serverNoti(bots, qui, mem.noti) : []
   const letti = new Set(noti.map((s) => s.via).filter((via) => serverLetto(scelta, via)).slice(0, MASSIMO_SERVER))
   const luoghi = [QUI, ...letti]
@@ -966,7 +978,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const quanti = tutto ? resto.length : Math.min(resto.length, Math.max(1, Math.floor(opzioni.quanti ?? 1)))
   const aTurno = Array.from({ length: quanti }, (_, i) => resto[(mem.turno + i) % resto.length])
   mem.turno = tutto ? 0 : (mem.turno + quanti) % Math.max(1, resto.length)
-  const schede: Passo[] = scelta ? [...letti].map((l) => passo(l, 'schede')) : [{ posto: QUI, fai: async () => void (qui = await diPosto(QUI, 'schede')) }]
+  const schede: Passo[] = scelta ? [...letti].map((l) => passo(l, 'schede')) : [{ posto: QUI, fai: async () => void (qui = await leggiQui()) }]
   const passi = [...subito, ...aTurno, ...schede, ...luoghi.map((l) => passo(l, 'posta')), ...luoghi.map((l) => passo(l, 'operai'))]
   const per = (remoti: boolean) => passi.filter((p) => Boolean(p.posto) === remoti)
   // Verso i server prima le loro liste: sono quelle che dicono se un server c'è. Uno che non risponde tace dal primo gruppo
@@ -1003,7 +1015,7 @@ export async function leggiCliAGiri(dip: Dipendenze, percorsoOrca: string, mem: 
   const grezza: CliGrezza = {
     bots,
     perBot,
-    schede: insieme('schede'),
+    schede: luoghi.flatMap((l) => (l === QUI ? conNascosti(tieni(l).schede, mem.nascosti) : tieni(l).schede)),
     automazioni: insieme('automazioni'),
     posta: luoghi.filter((l) => tieni(l).posta.length).length > 1 ? [...posta].sort((x, y) => quando(y) - quando(x)).slice(0, 40) : posta,
     operai: insieme('operai'),

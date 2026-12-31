@@ -1602,6 +1602,8 @@ export function avvia(orca: OrcaWorkerApi, dip: Dipendenze = dipendenzeVere()): 
       }
       let righe = schedeApribili(grezze)
       let scheda = schedaPer(adatte, dove, dip.casa) ?? schedaPer(righe, dove, dip.casa)
+      // Una scheda nascosta manca da `workspace.list`: si apre la sua, non quella della cartella che la contiene.
+      if (!server && scheda?.path !== dove) scheda = righe.find((r) => r.path === dove) ?? scheda
       if (!scheda && server && !grezze.length && !lette && (await leggi())) {
         righe = schedeApribili(grezze)
         scheda = schedaPer(righe, dove, dip.casa)

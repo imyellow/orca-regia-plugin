@@ -311,7 +311,7 @@ export function continuita(passata, q, extra) {
  * Who stays out of the hall for now: the list of who is there and the reading of who sent whom (`extra`) are taken at
  * different moments, so somebody new can be listed before it is known who sent it. Shown at once it would sit under nobody, and then
  * move. It comes in with the first reading begun after it was listed, whatever that says, or after `ATTESA_CAPO`; and so
- * does whoever it has sent. Nobody's parent is ever guessed.
+ * does whoever it has sent. Nobody's parent is ever guessed. `incerto`: that reading knows it, but its task is not in its chat yet.
  */
 function sospesi(q, { extra, memoria, ora }) {
   const via = new Set(), letto = numero(extra?.letto) ?? numero(extra?.quando) ?? Infinity, sessioni = new Set(), nuovi = []
@@ -320,7 +320,7 @@ function sospesi(q, { extra, memoria, ora }) {
   for (const p of lista(q?.progetti).filter(record)) for (const a of lista(p.agenti).filter(record)) {
     const x = memoria.get(chiaveAttore(a, p.nome))
     // Of the agents on a server this reading never says anything.
-    if (a.bot || a.server || numero(x?.nato) === null || letto >= x.nato || (numero(ora) ?? x.nato) - x.nato >= ATTESA_CAPO) continue
+    if (a.bot || a.server || numero(x?.nato) === null || (letto >= x.nato && !trova(a)?.incerto) || (numero(ora) ?? x.nato) - x.nato >= ATTESA_CAPO) continue
     const sessione = stringa(trova(a)?.sessione)
     if (x.capo) nuovi.push({ a, sessione, capo: x.capo })
     else { via.add(a); if (sessione) sessioni.add(sessione) }
@@ -359,7 +359,7 @@ function attore(a, b, chiave, ora, e, volto, quando, noto, coda) {
     // Of a bot, the chat its cat stands for: its Home (`casa`), or one with a title.
     casa: Boolean(a.bot && stringa(e?.sessione) && stringa(b?.chatHome?.id).replace(/^(?:chat|orca_session_id):/, '') === e.sessione), chat: a.bot ? stringa(e?.chat) : '',
     aiutanti: lista(e?.aiutanti).filter(record).slice(0, 24), altri: { agenti: numero(e?.altri?.agenti) ?? 0, comandi: numero(e?.altri?.comandi) ?? 0 },
-    sotto: 0, partito: false,
+    sotto: 0, partito: false, ...(e?.bada === true && { bada: true }),
     // When it stopped: the end of its turn, or else the start of the state it is in. Seconds count from the reading they came with.
     cessato: fine ?? numero(a.da) ?? attesaDa ?? (numero(a.daSecondi) === null || numero(quando ?? ora) === null ? null : (quando ?? ora) - a.daSecondi * 1000),
     attivita: 'lavora', domandaBreve: tronca(domanda, 60),
@@ -751,7 +751,7 @@ function squadre(progetti, scelti, bot, ripiego, prima) {
   for (const p of progetti) {
     const altri = []
     for (const a of p.attori) {
-      const inCorso = a.sub || attivi.has(a.chiave) || a.aiutanti.some(x => x.stato === 'lavoro')
+      const inCorso = a.sub || a.bada || attivi.has(a.chiave) || a.aiutanti.some(x => x.stato === 'lavoro')
       if (inCorso && (a.fine !== null || ['riuscito', 'fallito', 'interrotto'].includes(a.turno?.esito))) a.attivita = 'veglia'
       if (a.capo) continue
       // A sub-agent makes its chat the head of a squad of its own. A background command does not: commands come and go all

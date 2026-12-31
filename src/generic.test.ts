@@ -1080,7 +1080,7 @@ test('worker: with no click nothing is opened and nothing is sent, at rest and w
   for (const c of host.calls.slice(1)) assert.match(c.method, /^(workspace\.list|statusBar\.update|notifications\.show|settings\.get|storage\.[a-z]+)$/)
   for (const never of ['terminal.focus', 'workspace.open', 'commands.run']) assert.equal(host.callsOf(never).length, 0, never)
   // Every CLI command: a read of the fixed list. No `bot chats open`, no `bot item show`, no `orchestration send`.
-  const reads = (['bot', 'item', 'lavori', 'chat', 'schede', 'automazioni', 'posta', 'operai', 'sforzo'] as const).map((n) => COMANDI[n] as readonly string[])
+  const reads = (['bot', 'item', 'lavori', 'chat', 'schede', 'agenti', 'automazioni', 'posta', 'operai', 'sforzo'] as const).map((n) => COMANDI[n] as readonly string[])
   assert.ok(f.lanci.length > 30)
   for (const a of f.lanci) {
     const args = a.filter((x) => x !== '--json')
@@ -1252,7 +1252,7 @@ test('paired servers are off until picked in the panel: nothing is asked of a se
   // The bots of the server are listed, and nothing is asked about them: not on this computer either.
   assert.equal(q.bot.length, 6)
   assert.ok(q.bot.every((b: any) => b.server.via === 'hub' && b.item.length === 0))
-  assert.deepEqual([...new Set(f.lanci.map(senzaJson))].sort(), ['automations list', 'bot list', 'orchestration inbox --limit 40 --full', 'orchestration worker-list', 'worktree ps --limit 300'])
+  assert.deepEqual([...new Set(f.lanci.map(senzaJson))].sort(), ['agent list', 'automations list', 'bot list', 'orchestration inbox --limit 40 --full', 'orchestration worker-list', 'worktree ps --limit 300'])
   // A server that is not read is not a server that is silent.
   const V = await import('../panel/viste.js')
   assert.ok(!V.fonti(q, NOW).includes('not answering'))

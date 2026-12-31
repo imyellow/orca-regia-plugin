@@ -24,7 +24,13 @@ type ExtraAgente = {
   strumento: { nome: string; cosa: string } | null; turno: Turno | null; nonLetto: boolean
   todo: { fatti: number; totale: number; ora: string } | null; domande: Domanda[]; risponde: boolean
   pr: { numero: number | null; titolo: string; stato: string; controlli: string; url: string } | null
+  /** Only of agents no workspace lists: its own turn is over and Orca still counts it at work. What runs there is not told. */
+  bada?: true
+  /** Only of those too: its chat does not have its task yet, so nobody knows who sent it. */
+  incerto?: true
 }
+/** Who sent an agent, from the task in its chat: the session, and how far the chat has been read (`fino`, in `epoca`). */
+type Mittente = { capo: string | null; epoca: unknown; fino: number }
 /** A message one agent really sent another: a session, or `session/child` for a sub-agent. Never its text. */
 type Messaggio = { id: string; da: string; a: string; quando: number }
 /** `letto`: when the reading of who sent whom began. Of whoever was listed later, a missing parent says nothing. */
@@ -215,7 +221,24 @@ function posta(righe: Json[], sessione: string, sigle: Map<string, string>, ora:
   return v
 }
 
-async function localeExtra(file: string, agenti: ExtraAgente[], leggi: ReturnType<typeof trascrizioni>, sigle: Map<string, string>, visti: Iterable<Visto>, ora: number) {
+/**
+ * Who gave its last task to a session: Orca writes the task as a message, with the dispatch and the session that sent it. Mail
+ * from an agent is not a task, and says nothing. What was read stays in `noti`; after that only what is new is looked at.
+ */
+function mittente(righe: Json[], sessione: string, epoca: unknown, noti: Map<string, Mittente>) {
+  const prima = noti.get(sessione)
+  let capo = prima?.capo ?? null, fino = prima && prima.epoca === epoca ? prima.fino : -1
+  for (const r of righe) {
+    const da = json(str(r.da)), chi = array(da.senders)
+    fino = Math.max(fino, r.ordinal)
+    if (da.orchestration?.message !== 'task' || !ID_CONSEGNA.test(str(da.orchestration.dispatchId)) || chi.length !== 1) continue
+    const id = str(chi[0].party?.orcaSessionId)
+    if (chi[0].relation === 'coordinator' && ID_BOT.test(id) && id !== sessione) capo = id
+  }
+  if (fino >= 0) noti.set(sessione, { capo, epoca, fino })
+}
+
+async function localeExtra(file: string, agenti: ExtraAgente[], leggi: ReturnType<typeof trascrizioni>, sigle: Map<string, string>, visti: Iterable<Visto>, ora: number, soli: Set<string>, mittenti: Map<string, Mittente>) {
   const messaggi: Messaggio[] = []
   const claude = new Map<string, ExtraAgente>(), codex = new Map<string, ExtraAgente>()
   const { DatabaseSync } = await import('node:sqlite')
@@ -249,9 +272,15 @@ async function localeExtra(file: string, agenti: ExtraAgente[], leggi: ReturnTyp
     const ultima = db.prepare(`SELECT payload_json FROM journal_items WHERE session_id=? AND epoch=?
       AND ordinal > (SELECT max(ordinal) FROM journal_items WHERE session_id=? AND epoch=?) - 400
       AND json_valid(payload_json) AND json_extract(payload_json,'$.agentId')=? ORDER BY ordinal DESC LIMIT 1`)
+    const daAltri = db.prepare(`SELECT ordinal, CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.body.from') END da FROM journal_items
+      WHERE session_id=? AND epoch=? AND hidden=0 AND kind='message' AND message_role='user' AND ordinal>? ORDER BY ordinal`)
     for (const a of agenti) {
       const e = epoch.get(a.sessione)?.epoch
       if (e == null) continue
+      if (soli.has(a.sessione) || mittenti.has(a.sessione)) {
+        const m = mittenti.get(a.sessione)
+        mittente(daAltri.all(a.sessione, e, m?.epoca === e ? m!.fino : -1), a.sessione, e, mittenti)
+      }
       for (const v of visti) if (v.sessione === a.sessione && v.via !== null && !v.reso) {
         const j = json(str(ultima.get(a.sessione, e, a.sessione, e, v.sigla)?.payload_json))
         v.reso = j.body?.kind === 'message' && j.body.role !== 'user'
@@ -348,6 +377,13 @@ function aiutanti(children: unknown, ora: number, sigle: Map<string, string>) {
   return conPosto(agenti, comandi, finiti)
 }
 
+/** Gives a parent only where it is listed, and never closing a circle, which would cost the real links in it. */
+function sotto(tutti: Map<string, ExtraAgente>, id: string, capo: string) {
+  const sopra = new Set<string>()
+  for (let x: string | null | undefined = capo; x && !sopra.has(x); x = tutti.get(x)?.capo) sopra.add(x)
+  if (tutti.has(capo) && !sopra.has(id)) tutti.get(id)!.capo = capo
+}
+
 function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
   const tutti = new Map<string, ExtraAgente>(), spazi = new Map<string, string>(), sigle = new Map<string, string>()
   const pannelli = new Map<string, string>(), padri = new Map<string, string>(), origini = new Map<string, string>()
@@ -383,6 +419,8 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
     const id = str(g.orcaSessionId) || pannelli.get(g.paneKey) || str(g.address).replace(/^orca_session_id:/, '') || str(g.paneKey)
     if (id && locale(g)) aggiungi(id, w, g)
   }
+  // Whoever is left is in no workspace Orca shows (src/nascosti.ts): nothing here says who sent it.
+  const soli = new Set([...chat.keys()].filter(id => id && !tutti.has(id)))
   for (const [id, a] of chat) aggiungi(id, {}, a)
   // Resolve after discovery: a parent can be in a later worktree, and a
   // structured session can have several leaves with different pane keys.
@@ -391,13 +429,9 @@ function unisci(agenti: Json[], alberi: Json[], casa: string, ora: number) {
     if (padre && padre !== id && tutti.has(padre)) tutti.get(id)!.capo = padre
   }
   // Orca forgets the parent of a worker that ended; its workspace still says which chat of a bot made it. This only fills
-  // the gap: never against a parent Orca gives, and never closing a circle, which would cost the real links in it.
-  for (const [id, origine] of origini) {
-    const sopra = new Set<string>()
-    for (let x: string | null | undefined = origine; x && !sopra.has(x); x = tutti.get(x)?.capo) sopra.add(x)
-    if (tutti.has(origine) && !sopra.has(id)) tutti.get(id)!.capo = origine
-  }
-  return { agenti: [...tutti.values()], spazi, sigle }
+  // the gap: never against a parent Orca gives.
+  for (const [id, origine] of origini) sotto(tutti, id, origine)
+  return { agenti: [...tutti.values()], spazi, sigle, soli }
 }
 
 const CHIAVE_CONSEGNE = 'gilda.consegne'
@@ -437,6 +471,11 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
   const avvii = new Map<string, Json>()
   const cursori: string[] = []
   const piccoli = new Map<string, Visto>()
+  /** The sessions no workspace lists, as of the last time both lists came; and who sent them. */
+  let nascosti = new Set<string>()
+  const mittenti = new Map<string, Mittente>()
+  /** The database was opened once: from then on, not being able to read it says nothing of who sent whom. */
+  let aperta = false
 
   /** Notes who is at work now and who has just gone. */
   function segna(agenti: ExtraAgente[], sigle: Map<string, string>, ora: number) {
@@ -473,7 +512,16 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
     const workers = operai(cli, avvii, cursori, adesso())
     const [lista, ps] = await Promise.all([cli(['agent', 'list']).catch(() => null), cli(['worktree', 'ps', '--limit', '300']).catch(() => null)])
     if (!lista && !ps) { await workers; throw new Error('CLI') }
-    const { agenti, spazi, sigle } = unisci(array(lista?.agents), array(ps?.worktrees), casa, adesso())
+    const { agenti, spazi, sigle, soli } = unisci(array(lista?.agents), array(ps?.worktrees), casa, adesso())
+    if (lista && ps) nascosti = soli
+    for (const g of array(lista?.agents)) if (nascosti.has(g.orcaSessionId) && g.state === 'working' && g.mainAgentState === 'done') {
+      const a = agenti.find(x => x.sessione === g.orcaSessionId)
+      if (a) a.bada = true
+    }
+    // Without the list of the agents those are known only from the time before, and nothing is sent to them.
+    if (!lista) for (const a of ultimo?.agenti ?? []) if (nascosti.has(a.sessione) && !agenti.some(x => x.sessione === a.sessione)) {
+      agenti.push({ ...a, domande: [], risponde: false })
+    }
     // A failed listing says nothing about who has finished.
     if (ps) segna(agenti, sigle, adesso())
     // Nor about who sent whom: only the listing of the workspaces tells that, and the helpers. What it last said stays.
@@ -483,7 +531,7 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
     }
     // Keep asynchronous history independent of CLI completion order.
     const storici = agenti.map(a => ({ ...a }))
-    const storia = database && agenti.length ? localeExtra(database, storici, leggi, sigle, [...piccoli.values()], adesso()).catch(() => []) : null
+    const storia = database && agenti.length ? localeExtra(database, storici, leggi, sigle, [...piccoli.values()], adesso(), nascosti, mittenti).then(x => { aperta = true; return x }, () => null) : null
     const assegnati = new Set<string>()
     for (const { w, pane, modello, sforzo } of await workers) {
       const id = /^structured-agent-session-([a-f0-9-]+):/i.exec(str(pane))?.[1]
@@ -494,7 +542,16 @@ export function avviaGilda(orca: OrcaWorkerApi, opzioni: Opzioni = {}) {
       a.sforzo ||= str(sforzo)
       if (str(w.terminal) && !a.chiavi.includes(w.terminal)) a.chiavi.push(w.terminal)
     }
-    const messaggi = await storia || []
+    const letta = await storia, messaggi = letta || [], tutti = new Map(storici.map(a => [a.sessione, a]))
+    // What a chat said once of who sent it holds also when Orca shows its workspace again, or forgets the parent.
+    for (const a of storici) {
+      const m = mittenti.get(a.sessione)
+      if (!a.capo && m?.capo) sotto(tutti, a.sessione, m.capo)
+      // Of an agent in a terminal there is no chat to read: nothing will say it, and nobody waits for it.
+      if (nascosti.has(a.sessione) && a.risponde && !m && aperta) a.incerto = true
+      else delete a.incerto
+    }
+    for (const id of mittenti.keys()) if (!tutti.has(id)) mittenti.delete(id)
     for (const [i, a] of agenti.entries()) {
       const s = storici[i]
       // Actual usage wins over launch options. A configured fallback in the

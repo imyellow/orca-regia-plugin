@@ -1,6 +1,6 @@
 // Invented data for screenshots and tests of the store version. Nothing here is real: the bots,
 // projects, people, paths and ids are made up. It has the shape of what the Orca CLI prints
-// (`bot list`, `bot item list`, `bot work list`, `bot chats`, `worktree ps`, `automations list`,
+// (`bot list`, `bot item list`, `bot work list`, `bot chats`, `worktree ps`, `agent list`, `automations list`,
 // `orchestration inbox`), keyed by the command without `--json`, so it goes through the plugin's
 // real pipeline instead of a hand-made picture.
 //
@@ -126,6 +126,8 @@ export function demoCli(now = Date.now()) {
     [cmd('work list', bolt)]: { items: [], workspaces: [] },
     [cmd('chats', bolt)]: { chats: [{ id: 'chat-bolt', title: 'Home', lastActivityAt: now - 3 * HOUR, lastSaid: 'Ready when the sync branch is merged.', lastAsked: 'Plan a load test for sync' }] },
 
+    // Nobody here works in a workspace Orca keeps hidden.
+    'agent list': { agents: [], truncated: false },
     'worktree ps --limit 300': {
       worktrees: [
         // The bots' own homes: this is how the plugin learns each bot's home folder and whether it is busy.
