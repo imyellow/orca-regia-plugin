@@ -1,8 +1,6 @@
-/* Stile del pannello: un design system scuro, da terminale.
-   Token, bordi, barre, cartellini e animazioni vengono da lì. Il design system è scuro: il pannello
-   resta in questi colori anche col tema chiaro di Orca, quindi qui non si leggono le variabili --orca-*.
-   Questo è il template di colore «Classic»; gli altri (Orca, Terminal, High contrast) ridefiniscono gli
-   stessi token in colors.css. I pochi colori che i template cambiano e Classic no (ombre, semaforo, righe
+/* Stile del pannello: un design system da terminale. Bordi, barre, cartellini e animazioni valgono per tutti i
+   template di colore; i token qui sotto sono quelli di «Classic», che non legge le variabili --orca-*. Quello di
+   serie è Orca: lui, Terminal e High contrast ridefiniscono gli stessi token in colors.css. I pochi colori che i template cambiano e Classic no (ombre, semaforo, righe
    delle foto, tinta delle foto, segno di Grok) sono `var(--x, <valore di Classic>)`: senza template, sono quelli di prima. */
 :root {
   --bg: #050c0a; --pan: #08130f; --pan2: #0b1a15; --riga: #1b4638; --riga2: #12312a;
@@ -17,6 +15,9 @@
   /* Le superfici: il fondo dei nodi e dei cartellini, la testata, il passaggio del mouse, la riga in fondo. */
   --sup: #07120f; --velo: #07120fd0; --fumetto: #07120ff7; --testata: #0c1613; --sopra: #0e241d; --riga-piede: #0b1d18;
   --trama: #1a3a30; --guasto-f: #2a0d0b55; --avviso-f: #2a1a0a55; --lume: #fff; --alone1: #12392d66; --alone2: #3b2a1244;
+  /* Gli interruttori di «preferences» (prefs.css): il verde di acceso e il suo cursore, il bordo e il fondo di spento.
+     Ogni template ha i suoi: il verde non è mai il colore d'accento. */
+  --acceso: #22c55e; --acceso-i: #04100c; --leva: #9aa5a0; --leva-f: #2a302e;
   color-scheme: dark;
 }
 /* Il tema chiaro di Orca: Orca mette `light` o `dark` su <html>. Gli stessi token, su carta chiara; i colori
@@ -29,6 +30,7 @@ html.light {
   --p0: #c81e3a; --p1: #b85c00; --p2: #8a7a00;
   --sup: #ffffff; --velo: #ffffffd0; --fumetto: #fffffff7; --testata: #e4ece8; --sopra: #e3f1ec; --riga-piede: #e4ece8;
   --trama: #c9dbd3; --guasto-f: #fbe9e755; --avviso-f: #fdf1e055; --lume: #06261c; --alone1: #cfe9df66; --alone2: #f4e6d244;
+  --acceso: #15803d; --acceso-i: #ffffff; --leva: #6b7672; --leva-f: #e2e6e4;
   --inverti: invert(1);
   color-scheme: light;
 }
@@ -59,12 +61,6 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .aggiorna { color: var(--tenue); white-space: nowrap; flex: none; }
 .aggiorna:hover { color: var(--menta); }
 .aggiorna[disabled] { opacity: 0.45; cursor: default; }
-/* L'interruttore della lingua, «EN / 中文»: quella in uso è accesa, in grassetto e sottolineata (non solo il colore). */
-.lingue { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.lingue .p { color: var(--spento); }
-.lingua { color: var(--tenue); }
-.lingua:hover { color: var(--menta); }
-.lingua[aria-pressed='true'] { color: var(--menta); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .viste { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; padding: 10px 0 7px; margin: 0 12px; letter-spacing: 0.05em; font-weight: 600; font-size: 11.5px; border-bottom: 1px solid var(--riga2); }
 .viste button { color: var(--tenue); text-transform: uppercase; padding: 2px 1px; border-bottom: 2px solid transparent; white-space: nowrap; }
 .viste button:hover { color: var(--testo); }
@@ -72,7 +68,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .viste button[aria-selected="true"] { color: var(--menta); border-color: var(--menta); }
 .viste button.amb[aria-selected="true"] { color: var(--ambra); border-color: var(--ambra); }
 .viste .conta { margin-left: 6px; color: var(--testo); font-variant-numeric: tabular-nums; }
-.viste button.amb .conta { color: inherit; }
+.viste button.amb .conta { color: inherit; display: inline-block; min-width: calc(2ch + 0.1em); text-align: left; }
+/* Posto per due cifre: da 9 a 10 domande la barra (e le schede della fila) non va a capo da sola, spostando i tasti sotto. */
 .viste .p { color: var(--spento); }
 
 /* Il tabellone, dal totale al dettaglio: quanti lavorano adesso (grande), poi un simbolo per ogni fornitore
@@ -165,6 +162,10 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: i
 .su-server svg, svg.su-server { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: square; stroke-linejoin: miter; overflow: visible; }
 .su-server svg { display: block; width: 100%; height: 100%; }
 svg.su-server { color: var(--c, var(--menta2)); }
+/* Il server di un bot scritto accanto al nome: quando il posto manca si accorcia lui, fino a lasciare solo il segno, e poi il nome. */
+.con-srv { display: flex; align-items: baseline; gap: 0.6em; min-width: 0; }
+.con-srv > .taglia { flex: none; max-width: calc(100% - 1.7em); }
+.srv { display: inline-flex; align-items: baseline; flex: 0 1 auto; min-width: 1em; font-size: 0.82em; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--tenue); }
 .avatar .srv-m > rect { fill: var(--sup); stroke: var(--c, var(--menta2)); stroke-width: 1; }
 .stat .non-agg { justify-self: start; border: 1px dashed var(--rosso); padding: 0 6px; margin-bottom: 2px; }
 .stat.vecchia .v, .stat.vecchia .barra-v, .stat.vecchia .seg { opacity: 0.55; }
@@ -456,7 +457,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .dec-testa .prog { flex: 1; }
 .dec-cosa { font-size: 13.5px; line-height: 1.35; font-weight: 700; color: var(--testo); overflow-wrap: anywhere; }
 .chiede, .contesto { font-size: 11.5px; color: var(--testo2); overflow-wrap: anywhere; }
-.dec .chiede, .dec .contesto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+/* La domanda sopra i tasti si legge intera, come nella fila: si accorcia solo il contesto, che c'è quando i tasti non ci sono. */
+.dec .contesto { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .chiede.muto { color: var(--tenue); }
 .dec .chiede:not(.muto) { color: var(--testo); }
 /* Le opzioni di una domanda sono tasti veri, uno per riga: lettera, etichetta (con la sua nota sotto) e,
@@ -488,6 +490,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .scelta.premuta[disabled]:hover { border-color: var(--sc); }
 .scelta .spunta { color: var(--verde); font-weight: 700; margin-left: auto; flex: none; }
 .nota-multi { font-size: 10.5px; }
+/* Orca dà più di quello che il pannello mostra: i tasti sono spenti, e questa riga dice dove rispondere. */
+.mancano { font-size: 11px; overflow-wrap: anywhere; }
 .dopo-scelta { font-size: 11px; color: var(--c); overflow-wrap: anywhere; }
 /* Avviso in coda per una voce che parla di una carta «Create bot», che Orca disegna solo nella chat del bot. */
 .crea-bot { display: grid; gap: 6px; padding: 10px 11px; margin-bottom: 8px; border: 1px solid var(--ambra); border-left-width: 3px; background: var(--pan); min-width: 0; }
@@ -582,7 +586,7 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 /* Le quattro schede: il numero accanto al nome; quella aperta ha il fondo e la riga sotto, non solo il colore. */
 .fila-schede { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--riga); }
 .fila-schede button { position: relative; padding: 7px 12px 8px; color: var(--tenue); white-space: nowrap; }
-.fila-schede button b { font-weight: 700; margin-left: 6px; color: var(--testo2); }
+.fila-schede button b { display: inline-block; min-width: 2ch; text-align: left; font-weight: 700; margin-left: 6px; color: var(--testo2); }
 .fila-schede button:hover { color: var(--testo); }
 .fila-schede button[aria-pressed="true"] { color: var(--testo); background: var(--pan2); }
 .fila-schede button[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--menta); }
@@ -595,6 +599,7 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .fb[aria-pressed="true"] { background: var(--pan2); color: var(--testo); outline: 1px solid var(--menta); outline-offset: -1px; }
 /* Un nome lungo va a capo dove può, anche a metà se non ha spazi, e non esce dal suo riquadro: al massimo tre righe. */
 .fb .fb-n { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; min-width: 0; width: 100%; font-size: 10px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.fb .srv-nome { max-width: 100%; font-size: 9.5px; line-height: 1.2; color: var(--tenue); }
 .fb em { position: absolute; top: 0; right: 3px; min-width: 17px; padding: 0 4px; font-style: normal; font-weight: 700; font-size: 10px; line-height: 16px; text-align: center; background: var(--testo2); color: var(--inchiostro); }
 .fb em.amb { background: var(--ambra); }
 .fb.zero em { background: var(--spento); }
@@ -620,6 +625,8 @@ i.pezzo > i { position: absolute; top: 0; bottom: 0; }
 .fi-apre { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0 6px; color: var(--testo2); font-weight: 700; }
 .fi-apre .apre { width: 1ch; color: var(--tenue); }
 .fi-apre:hover { color: var(--testo); }
+/* Sotto il titolo del gruppo: perché in Orca quegli item aspettano ancora. Va a capo, anche a 320 px. */
+.fi-nota { margin: 0 0 6px; font-size: 11px; overflow-wrap: anywhere; }
 .fr-ok { flex-basis: 100%; color: var(--verde); overflow-wrap: anywhere; }
 .scelta .invio-ora { margin-left: auto; flex: none; color: var(--blu); font-weight: 700; white-space: nowrap; }
 /* Una riga: posizione, foto, titolo e sotto chi e perché; a destra la priorità e l'età. */
@@ -661,9 +668,26 @@ button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--ment
 .fr-q .scelte { display: flex; flex-wrap: wrap; gap: 6px; }
 .fr-q .scelta { width: auto; max-width: 100%; }
 .fr-q .consigliata { margin-left: 4px; }
+/* La riga che tiene più item: sopra i tasti, numero e titolo di ognuno. Tutti, per intero: i titoli vanno a capo. */
+.fr-item { justify-self: stretch; min-width: 0; padding: 6px 9px 7px; border-left: 2px solid var(--menta); background: var(--pan2); }
+.fr-item-t { color: var(--testo2); font-weight: 700; }
+.fr-item ul { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.fr-item li { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 8px; align-items: baseline; }
+.fr-item li b { color: var(--testo); white-space: nowrap; }
+.fr-item li span { min-width: 0; overflow-wrap: anywhere; color: var(--testo2); }
 .va-a { font-size: 11px; }
 .fila-vuoto { padding: 24px 0; color: var(--tenue); }
 .fila-corpo .quieto { margin-top: 14px; }
+/* Con una foto scelta: il tasto che rimette tutti, e quante righe degli altri non si vedono. Una riga sola, alta uguale con ogni
+   numero e in ogni lingua, anche a zero: sotto ci sono i tasti che mandano una risposta, e non si devono muovere da soli. */
+.fila-altrove { display: flex; gap: 10px; height: 18px; line-height: 18px; margin: 8px 0 0; font-size: 11.5px; color: var(--tenue); white-space: nowrap; }
+.fila-altrove .collega { flex: none; line-height: inherit; }
+.fila-altrove span { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fila-altrove .vuota, .kb-nascoste.vuota { visibility: hidden; }
+.fila-altrove.c-aspetta { color: var(--ambra); }
+.fila-altrove .collega { text-decoration: underline; text-underline-offset: 2px; }
+.niente.filtro-vuoto { margin-bottom: 14px; overflow-wrap: anywhere; }
+.filtro-vuoto .tasto { margin-left: 6px; }
 .fila-rinviate { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--riga2); font-size: 11px; }
 .vfila .invio-scelte { margin-top: 14px; }
 /* «N items have no priority. Ask the bots to set it…» e l'anteprima del messaggio. */
@@ -863,6 +887,7 @@ button.fp:hover, button.fp[aria-expanded="true"] { outline: 1px solid var(--ment
 .avatar .subs text { font: 600 7.5px var(--mono); fill: var(--blu); }
 .avatar .chi { font: 400 8px var(--mono); fill: var(--tenue); }
 .avatar.viva .chi { fill: var(--testo); }
+.avatar.viva .srv-nome { fill: var(--tenue); }
 .avatar .presa { fill: transparent; stroke: none; }
 .avatar:hover { opacity: 1; }
 .avatar:hover .anello, .avatar.scelto .anello { stroke: var(--testo); stroke-width: 2; }
@@ -939,6 +964,9 @@ h2 + .zona { border-top: 0; padding-top: 0; }
 .fumetto { position: fixed; z-index: 20; left: 0; top: 0; max-width: min(250px, calc(100vw - 8px)); display: grid; gap: 1px; padding: 6px 9px; background: var(--fumetto); border: 1px solid var(--menta2); box-shadow: 0 6px 22px var(--ombra, #000b); font-size: 11px; color: var(--testo); pointer-events: none; overflow-wrap: anywhere; }
 .fumetto b { color: var(--menta); letter-spacing: 0.03em; }
 .fumetto .fa { color: var(--tenue); margin-top: 3px; padding-top: 3px; border-top: 1px dashed var(--riga2); }
+/* «click again» (mira.js): sul bordo basso del tasto, sopra lo spazio tra un tasto e l'altro. È fissa, quindi non sposta
+   niente, e non riceve clic: il secondo va al tasto. */
+.ancora { position: fixed; z-index: 21; max-width: calc(100vw - 8px); padding: 0 6px; background: var(--fumetto); border: 1px solid var(--ambra); font-size: 10.5px; line-height: 15px; color: var(--ambra); white-space: nowrap; pointer-events: none; }
 /* Dove porta un clic si accende un attimo. Con prefers-reduced-motion il bordo resta fermo e poi sparisce. */
 .lampo { outline: 2px solid var(--menta); outline-offset: 3px; animation: lampo 1.7s ease-out both; }
 @keyframes lampo { 0%, 35% { outline-color: var(--menta); outline-offset: 3px; } 100% { outline-color: transparent; outline-offset: 7px; } }
@@ -1164,7 +1192,7 @@ html.light .scheda-prova.acceso { box-shadow: 0 0 0 1px var(--menta) inset, 0 -8
 }
 @container app (max-width: 350px) {
   .viste button:not(.amb) .conta { display: none; }
-  .viste { letter-spacing: 0.02em; gap: 3px; font-size: 11px; }
+  .viste { letter-spacing: 0; gap: 2px; font-size: 11px; }
   .conto-coda b { font-size: 22px; } .conto-coda { padding: 8px 8px 7px; }
   .pfp { --lato: 48px; } .bot-testa .pfp { --lato: 52px; }
   .stat .lungo { display: none; }

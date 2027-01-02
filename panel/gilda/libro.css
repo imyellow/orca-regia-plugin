@@ -57,6 +57,7 @@
 /* ——— La risposta (bacheca e libro) ——— */
 .gr-chiede { min-width: 0; }
 .gr-domanda { font: 600 16px/1.5 var(--titoli); color: #2c1a0c; overflow-wrap: anywhere; outline: none; white-space: pre-line; max-height: 12em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #a9824a #0000; }
+.gr-voce { margin: 0 0 3px; font-size: 12.5px; color: #54391f; overflow-wrap: anywhere; }
 .gr-passi { display: flex; align-items: center; gap: 6px; margin: 0 0 4px -7px; font-size: 12.5px; color: var(--ink3); } .gr-passo { white-space: nowrap; }
 .gr-gemme { display: inline-flex; gap: 8px; margin: 0 6px; } .gr-gemme i { width: 8px; height: 8px; rotate: 45deg; box-shadow: inset 0 0 0 1.5px #8d6a3c; } .gr-gemme .fatta { background: #3f7d3f; box-shadow: none; } .gr-gemme .qui { outline: 1.5px solid #b4540b; outline-offset: 2px; }
 .gl-lungo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }

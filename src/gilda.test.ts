@@ -355,11 +355,11 @@ test('a turn that ended well is done for ten minutes, opened or not; one that fa
 })
 
 test('a bot item wins over its queue summary and keeps the actual UID, indices and chat', () => {
-  const domanda = { chiede: 'Which?', evento: 'ev', contesto: 'C', domande: [
+  const domanda = { chiede: 'Which?', evento: 'ev', impronta: 'f1', contesto: 'C', domande: [
     { chiede: 'A', opzioni: [], consigliata: null },
     { chiede: 'B', multi: true, consigliata: 0, opzioni: [{ etichetta: 'Yes\nplease', dettaglio: 'D' }] }
   ] }
-  const b = { ...bot, item: [{ uid: 'i', numero: 5, domanda, stato: 'needs_you', chat: 'room', ultimaAttivita: 500 }] }
+  const b = { ...bot, item: [{ uid: 'i', numero: 5, titolo: 'Pick a lens', domanda, stato: 'needs_you', chat: 'room', ultimaAttivita: 500 }] }
   const q = quadro([avatar], { bot: [b], attese: [{ origine: 'item', chi: bot.nome, chiave: 'item:b1:i:ev' }], coda: { diTutti: true } })
   const { richieste, conti } = scena(q)
   assert.equal(conti.aspetta, 1)
@@ -367,7 +367,7 @@ test('a bot item wins over its queue summary and keeps the actual UID, indices a
   const r = richieste[0]
   assert.equal(r.chiave, 'bot:Porto/Vela')
   assert.deepEqual([r.modo, r.apri.chat, r.quesiti[1].multi, r.quesiti[1].consigliata], ['scelta', 'room', true, 0])
-  assert.deepEqual(r.item, { uid: 'b1:i', evento: 'ev', numero: 5, q: [0, 1] })
+  assert.deepEqual(r.item, { uid: 'b1:i', evento: 'ev', numero: 5, titolo: 'Pick a lens', impronta: 'f1', q: [0, 1] })
   assert.equal(testoRisposta(r, 1, 0), 'Item 5: B → Yes please')
   assert.equal(testoRisposta(r, 0, 0), null)
   assert.equal(scena({ ...q, progetti: [] }).richieste[0].chiave, null)
@@ -2095,7 +2095,7 @@ test('a question answered before the panel opened shows the option that was sent
     { chiede: 'B', multi: true, opzioni: [{ etichetta: 'Map' }, { etichetta: 'Log' }, { etichetta: 'Thumbs' }] },
     { chiede: 'C', opzioni: [{ etichetta: 'Yes' }] }
   ] }
-  const b = { ...bot, item: [{ uid: 'i', numero: 5, domanda, stato: 'needs_you' }] }
+  const b = { ...bot, item: [{ uid: 'i', numero: 5, titolo: 'Pick a lens', domanda, stato: 'needs_you' }] }
   const leggi = (scelte: Campi) => scena(quadro([avatar], { bot: [b], coda: { diTutti: true }, scelte })).richieste[0]
   const r = leggi({ 'b1:i:ev:0': { o: 0, quando: 700 }, 'b1:i:ev:1:2': { o: 2, quando: 800 }, 'b1:i:old:2': { o: 0, quando: 1 }, 'b1:i:ev:2': { o: 7, quando: 1 } })
   assert.deepEqual(r.inviate, { 0: { scelte: [0], quando: 700 }, 1: { scelte: [2], quando: 800 } })
@@ -2879,7 +2879,7 @@ test('the details list the items Orca still counts as open, and say which are sn
     itemDi(c, BOTS.atlas, 4).status = 'done'
   } })
   const stati = Object.fromEntries(aperti(q, q.bot.find((b: Bot) => b.id === ATLANTE)).map((i: any) => [i.numero, i.stato]))
-  assert.deepEqual(stati, { 12: 'sent', 14: 'snoozed', 9: 'in_progress', 11: 'in_progress', 15: 'needs_you', 7: 'in_progress', 16: 'waiting' })
+  assert.deepEqual(stati, { 12: 'sent', 14: 'snoozed', 9: 'in_progress', 11: 'in_progress', 15: 'needs_you', 7: 'in_progress', 16: 'waiting', 18: 'waiting', 19: 'snoozed' })
   for (const l of ['en', 'zh-CN'] as const) for (const s of Object.values(stati)) assert.ok((TESTI[l].itemStati as any)[s as string], l + ' ' + s)
 })
 
@@ -3048,10 +3048,120 @@ async function posta(t: any, { menu, gruppo = false, lingua = 'en', memoria = {}
     return { g, v, mostra, chat, testo: () => v.corpo.textContent as string }
   }
   const scegli = (b: { id: string; name: string } | null) => w.request('regia.botScelte', { bot: b ? b.id : '' })
-  return { apriPagina, spedite, stato, scegli, w, host, scelta: (o: number) => w.request('regia.scelta', { item: SAGGIO + ':demo-6', evento: 'ev-s6', q: 0, o }) }
+  /** A choice as the Queue sends it: with the fingerprint of the question it has drawn. */
+  const scelta = async (o: number) => {
+    const q = await w.request('regia.quadro', {}), i = q.bot.find((b: Bot) => b.id === SAGGIO).item.find((x: any) => x.numero === 6)
+    return w.request('regia.scelta', { item: SAGGIO + ':demo-6', evento: 'ev-s6', q: 0, o, impronta: i.domanda.impronta, titolo: true })
+  }
+  return { apriPagina, spedite, stato, scegli, w, host, item, scelta }
 }
 const CHIEDE = { id: 'owner', nome: '' }, AD_ATLANTE = { id: ATLANTE, nome: 'Atlas' }
 const apre = (b: { id: string }, chat: string) => `${chat} --bot ${b.id} --focus`
+
+test('a choice carries what the page shows: the whole title of the item and the question as drawn, or nothing leaves', async t => {
+  pagina(t)
+  const u = await posta(t, { menu: CHIEDE }), p = await u.apriPagina(), voce = () => p.v.el.querySelector('.gr-voce')
+  const r = p.g.richieste().find((x: any) => x.item?.numero === 6)
+  assert.match(r.item.impronta, /^[0-9a-f]{32}$/)
+  assert.equal(r.item.titolo, u.item.title)
+  assert.deepEqual([voce().hidden, voce().textContent], [false, '6 · ' + u.item.title])
+  // The bot rewrites the title between the drawing and the click: the worker reads it again and sends nothing.
+  const prima = u.item.title
+  u.item.title = 'Something else entirely'
+  await premi(p.v, 'o:0')
+  assert.deepEqual(u.spedite, [])
+  assert.match(p.testo(), /has changed/)
+  u.item.title = prima
+  await u.w.request('regia.aggiorna', {})
+  await p.mostra()
+  await premi(p.v, 'riprova')
+  assert.deepEqual(u.spedite, [SAGGIO + ' item A'])
+})
+
+test('a title that changes on the page takes no click meant for the one before', async t => {
+  pagina(t)
+  const mandate: any[] = [], u = ufficio([], { scelta: async x => { mandate.push(x); return { stato: 'inviata', quando: 1e9 } } })
+  const r = (titolo: string, impronta: string) => quesito('moved-title', { item: { uid: 'b1:i', evento: 'e', numero: 5, titolo, impronta, q: [0] } })
+  const v = u.vista(), a = r('Lens for the harbor', 'a'), b = r('Lens for the lighthouse', 'b')
+  u.g.s = { richieste: [a] }; v.mostra(a, 'en'); t.mock.timers.tick(500)
+  const vecchio = tasto(v, 'o:0')
+  u.g.s = { richieste: [b] }; v.mostra(b, 'en')
+  assert.equal(v.el.querySelector('.gr-voce').textContent, '5 · Lens for the lighthouse')
+  vecchio.ascolta.click({}); await giro()
+  await premi(v, 'o:0')
+  assert.deepEqual(mandate, [])
+  t.mock.timers.tick(500)
+  await premi(v, 'o:0')
+  assert.deepEqual(mandate, [{ item: 'b1:i', evento: 'e', q: 0, o: 0, impronta: 'b', titolo: true }])
+})
+
+test('an item with no title, or a question Orca has more of, is answered in its chat: its options are read, not pressed', async t => {
+  pagina(t)
+  const casi: [string, (i: any) => void][] = [
+    ['no title', i => { i.title = '' }],
+    ['a title over the limit', i => { i.title = 'Harbor '.repeat(60) }]
+  ]
+  for (const [nome, cambia] of casi) {
+    const q = quadroVero({ cli: c => cambia(itemDi(c, BOTS.sage, 6)) }), r = scena(q).richieste.find((x: any) => x.item?.numero === 6)
+    assert.equal(r.modo, 'apri', nome)
+    const v = ufficio([r], {}).vista()
+    v.mostra(r, 'en')
+    assert.equal(tasto(v, 'o:0'), null, nome)
+    assert.ok(tasto(v, 'chat'), nome)
+    assert.ok(v.corpo.textContent.includes(r.quesiti[0].opzioni[0].etichetta), nome)
+  }
+  assert.equal(scena(quadroVero({})).richieste.find((x: any) => x.item?.numero === 6).modo, 'scelta')
+})
+
+/** The page of the panel, as far as `avvio.js` looks at it: the ids are those index.html really has. */
+async function barra(t: any, memoria: Record<string, any>) {
+  const html = await readFile(new URL('../panel/index.html', import.meta.url), 'utf8')
+  const g = globalThis as any, chiavi = ['document', 'MutationObserver', 'orca']
+  const prima = Object.fromEntries(chiavi.map(k => [k, Object.getOwnPropertyDescriptor(g, k)]))
+  t.after(() => { for (const [k, d] of Object.entries(prima)) d ? Object.defineProperty(g, k, d as any) : delete g[k] })
+  const perId: Record<string, any> = {}, accanto: Record<string, any> = {}, clic: string[] = []
+  for (const [, id] of html.matchAll(/ id="([\w-]+)"/g)) {
+    const n: any = perId[id] = new Nodo('div')
+    n.before = (x: any) => { accanto[id] = x }; n.after = () => {}
+  }
+  let scelta = memoria.vista ?? 'panoramica'
+  perId.schede.querySelector = (s: string) => {
+    const v = /data-vista="(\w+)"/.exec(s)![1]
+    return { getAttribute: () => String(v === scelta), click: () => { clic.push(v); scelta = v } }
+  }
+  const radice: any = new Nodo('html'); radice.lang = 'en'
+  Object.assign(g, {
+    document: { documentElement: radice, hidden: true, getElementById: (id: string) => perId[id] ?? null, createElement: (x: string) => { const n: any = new Nodo(x); n.style = { setProperty() {} }; return n }, querySelector: () => null },
+    MutationObserver: class { observe() {} disconnect() {} },
+    orca: { plugin: {}, storage: { get: async (k: string) => k === 'gilda.vista' ? memoria[k] ?? false : memoria[k] ?? null, set: async (k: string, v: any) => { memoria[k] = v } } }
+  })
+  return { accanto, clic }
+}
+let avvii = 0
+
+test('the Classic / Guild switch hangs on something the page of the panel has, and the last view is the one the panel keeps', async t => {
+  const errori: any[] = []
+  t.mock.method(console, 'error', (...x: any[]) => { errori.push(x) })
+  // `gilda.vista` is on in all but the first: the Guild itself is not drawn here, only who opens the Office is looked at.
+  const casi: [Record<string, any>, string[]][] = [
+    [{ 'gilda.vista': false }, []],
+    [{ 'gilda.vista': true }, ['ufficio']],
+    [{ 'gilda.vista': true, 'gilda.dentro': false }, []],
+    [{ 'gilda.vista': true, 'gilda.dentro': true }, ['ufficio']],
+    [{ 'gilda.vista': true, 'gilda.dentro': true, vista: 'panoramica' }, []],
+    [{ 'gilda.vista': true, 'gilda.dentro': true, vista: 'coda' }, []]
+  ]
+  for (const [memoria, atteso] of casi) {
+    const p = await barra(t, { ...memoria })
+    await import('../panel/gilda/avvio.js?avvio=' + avvii++ as any)
+    await giro()
+    const scambio = p.accanto.prefs
+    assert.ok(scambio, 'no switch in the top bar')
+    assert.match(scambio.innerHTML, /data-gilda="classica".*Classic.*data-gilda="gilda".*Guild/)
+    assert.deepEqual(p.clic, atteso, JSON.stringify(memoria))
+  }
+  assert.deepEqual(errori, [])
+})
 
 test('the chat button opens the chat where the choice lands, before the click, once sent, in doubt and not picked up, in both languages', async t => {
   pagina(t)

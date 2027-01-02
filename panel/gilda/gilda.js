@@ -379,11 +379,12 @@ export class Gilda {
     for (const o of scelte) {
       // The first of several options moves the request among the sent ones: the others still go.
       const ora = this.richieste().find(x => x.id === r.id)
-      if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid ||
+      if (ora?.modo !== 'scelta' || ora.item?.evento !== r.item.evento || ora.item?.uid !== r.item.uid || ora.item?.impronta !== r.item.impronta ||
         JSON.stringify(ora.quesiti[q]) !== JSON.stringify(r.quesiti[q])) return { stato: 'errore', motivo: this.T.risposta.sparita, fatte }
       const dal = Date.now() - 1000
+      // `titolo`: this page shows the title of the item whole, next to the buttons (`gr-voce`, bacheca.js). Without it the worker sends nothing.
       let x
-      try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
+      try { x = await entro(this.api.plugin.request('regia.scelta', { item: r.item.uid, evento: r.item.evento, q: r.item.q?.[q] ?? q, o, impronta: r.item.impronta || '', titolo: true }, { timeoutMs: 45000 }), 50000) } catch { x = { stato: 'forse' } }
       if (x?.stato === 'spento') return { stato: 'spento', fatte }
       if (x?.stato !== 'inviata') { void this.carica(); return x?.stato === 'forse' || String(x?.motivo).endsWith(FORSE) ? { stato: 'forse', fatte, quale: o, verso: await verso({ dal }) || r.destino } : { stato: 'errore', motivo: x?.motivo, fatte, quale: o } }
       arrivata = await verso({ quando: x.quando })

@@ -76,16 +76,18 @@ function simula(scenario, caseBot, immagine) {
     cartella: b.casaPercorso, agente: b.agente, modello: 'gpt-6.3-astra', inSfondo: false
   })))
   const voci = [], scelte = {}
+  // As src/norma.ts gives it: with the fingerprint a choice has to carry, and nothing left out.
+  const intera = (domanda) => ({ ...domanda, impronta: String(domanda.evento.length).padStart(32, '0'), intera: true, mancano: false })
   if (ricco) {
     const chiede = '选择哪一种观测模式？'
     const opzioni = (...nomi) => nomi.map(etichetta => ({ etichetta, dettaglio: etichetta + ' · Aurora' }))
     const item = {
       uid: 'demo-7', numero: 7, titolo: '配置北极光观测台', stato: 'needs_you', consegne: [],
       ultimaAttivita: inizio - 200000, chat: bot[0].chatHome.id,
-      domanda: { evento: 'event-7', chiede, contesto: '下一轮观测即将开始。', domande: [
+      domanda: intera({ evento: 'event-7', chiede, contesto: '下一轮观测即将开始。', domande: [
         { chiede, multi: false, consigliata: 1, opzioni: opzioni('广角', '标准', '微距') },
         { chiede: '需要哪些输出？', multi: true, consigliata: null, opzioni: opzioni('星图', '日志', '缩略图') }
-      ] }
+      ] })
     }
     bot[0].item.push(item)
     voci.push({ ...item, uid: bot[0].id + ':' + item.uid, bot: bot[0].nome, da: item.ultimaAttivita, chi: '',
@@ -97,9 +99,9 @@ function simula(scenario, caseBot, immagine) {
     const item = {
       uid: 'demo-6', numero: 6, titolo: 'Agree on the rate limit', stato: 'needs_you', consegne: [],
       ultimaAttivita: inizio - 180000, chat: bot[0].chatHome.id,
-      domanda: { evento: 'event-6', chiede, contesto: 'One question on the rate limit design before the team goes on.', domande: [
+      domanda: intera({ evento: 'event-6', chiede, contesto: 'One question on the rate limit design before the team goes on.', domande: [
         { chiede, multi: false, consigliata: 0, opzioni: ['Accept', 'Ask for per-IP too'].map(etichetta => ({ etichetta, dettaglio: '' })) }
-      ] }
+      ] })
     }
     bot[0].item.push(item)
     voci.push({ ...item, uid: bot[0].id + ':' + item.uid, bot: bot[0].nome, da: item.ultimaAttivita, chi: '',
@@ -208,12 +210,14 @@ function simula(scenario, caseBot, immagine) {
       return quando ? { ...v, inviata: { quando, ...(adesso - quando >= 600000 && { fermo: true }) } } : v
     })
     const daDecidere = pronte.filter(v => !v.inviata || v.inviata.fermo)
-    const riga = (uid, tipo, nome, botId, p) => ({ uid, tipo, bot: nome, botId, doppioni: [], precedenza: { p: priorita[uid] ?? p, fascia: priorita[uid] ?? p ?? 2, motivi: uid in priorita ? [{ chiave: 'tua', n: priorita[uid] }] : [] } })
+    const aspetta = new Set(daDecidere.map(v => v.uid))
+    const riga = (uid, tipo, nome, botId, p) => ({ uid, tipo, bot: nome, botId, doppioni: [], ...((tipo === 'agente' || aspetta.has(uid)) && { aspetta: true }), precedenza: { p: priorita[uid] ?? p, fascia: priorita[uid] ?? p ?? 2, motivi: uid in priorita ? [{ chiave: 'tua', n: priorita[uid] }] : [] } })
     const fila = [
       ...pronte.map(v => riga(v.uid, 'item', v.bot, bot.find(b => b.nome === v.bot).id, v.conPallino ? v.priorita : null)),
       ...attese.filter(a => a.origine === 'agente').map(a => riga(a.chiave, 'agente', a.chi, null, null))
     ].sort((a, b) => a.precedenza.fascia - b.precedenza.fascia)
-    return { bot: '', diTutti: true, presente: true, voci: pronte, altre: [], fila, rinviate: 0, titoli: true, aspettano: daDecidere.length, decidi: daDecidere.map(v => v.uid),
+    return { bot: '', diTutti: true, presente: true, voci: pronte, altre: [], fila, rinviate: 0, rinviateVoci: [], chiuse: [], titoli: true, aspettano: daDecidere.length,
+      conti: { fila: { aspettano: fila.filter(f => f.aspetta).length, oggi: 0 }, corsie: { aspettano: daDecidere.length, oggi: 0 } }, decidi: daDecidere.map(v => v.uid),
       oggi: 0, inCorso: 0, progetti: [...new Set(voci.map(v => v.bot))] }
   }
   function capoDi(i) {
@@ -379,6 +383,7 @@ function simula(scenario, caseBot, immagine) {
         const v = voci.find(v => v.uid === dati.item && v.domanda.evento === dati.evento)
         const domanda = v?.domanda.domande[dati.q]
         if (!domanda?.opzioni[dati.o]) return { stato: 'cambiata', motivo: 'opzione' }
+        if (dati.titolo !== true || dati.impronta !== v.domanda.impronta) return { stato: 'errore', motivo: 'impronta' }
         const k = [dati.item, dati.evento, dati.q, ...(domanda.multi ? [dati.o] : [])].join(':')
         if (scelte[k]) return { stato: 'inviata', ...scelte[k], gia: true }
         // As in src/worker.ts: in the chat of the item if the bot that gets it owns it, and that chat is not of a group.

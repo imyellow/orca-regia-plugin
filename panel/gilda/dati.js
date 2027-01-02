@@ -625,7 +625,7 @@ function daFare(q, gruppi, extra, stimati, coda, consegne, fuori) {
   const aggiungi = (a, x) => {
     if (viste.has(x.id)) return
     const sessione = x.sessione || a?.sessione || null
-    const modo = x.item?.uid && x.item.evento && x.quesiti.some(d => d.opzioni.length) ? 'scelta'
+    const modo = x.soloLi ? 'apri' : x.item?.uid && x.item.evento && x.quesiti.some(d => d.opzioni.length) ? 'scelta'
       : x.tipo === 'attesa' && a?.risponde ? 'messaggio' : 'apri'
     const titolo = stringa(x.titolo) || a?.domanda || a?.fa || a?.nome || ''
     const breve = pulito(x.quesiti?.[0]?.testo, 60) || pulito(titolo, 60)
@@ -658,9 +658,12 @@ function daFare(q, gruppi, extra, stimati, coda, consegne, fuori) {
       const destino = chi ? arrivo(chi, stringa(chi.id) === stringa(b.id) && !/^bot-group-member-/.test(stringa(i.chat)), apri) : null
       const versoChi = s => ricevente(q, consegne, { numero: numero(i.numero), server, apri }, { quando: numero(s.quando) ?? 0 })
       eventi.add(JSON.stringify([b.nome, evento, evento ? '' : i.titolo]))
-      aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto,
-        titolo: d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
-        item: { uid, evento, numero: numero(i.numero), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs, versoChi), mandata, ferma, verso: versoBot(b), destino, server })
+      // What is read next to the buttons is what leaves: the whole title of the item, and the fingerprint of the question as it
+      // is drawn, which the worker compares with Orca before it sends. With no title, or when Orca has more than gets here, a
+      // choice would be refused: that one is answered in its chat, as in the Queue.
+      aggiungi(a, { id: 'item:' + intero + ':' + evento, tipo: 'item', chi: b.nome, dove: voce?.progetto, soloLi: Boolean(d && (d.mancano || !stringa(i.titolo))),
+        titolo: qs[0]?.testo || d?.chiede || voce?.testo || i.titolo, contesto: d?.contesto, quesiti: qs, da: i.ultimaAttivita, apri,
+        item: { uid, evento, numero: numero(i.numero), titolo: stringa(i.titolo), impronta: stringa(d?.impronta), q: qs.map((_, n) => n) }, inviate: inviate(q, uid, evento, qs, versoChi), mandata, ferma, verso: versoBot(b), destino, server })
     }
   }
   for (const e of lista(extra?.agenti).filter(record)) {

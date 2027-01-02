@@ -187,11 +187,12 @@ export class Risposta {
     Object.assign(this, { azioni, prossima, libera })
     this.manda = manda || ((richiesta, x) => azioni.rispondi({ richiesta, ...x }))
     this.passi = el('div', { class: 'gr-passi', hidden: true })
+    this.voceItem = el('p', { class: 'gr-voce', hidden: true })
     this.domanda = el('p', { class: 'gr-domanda', tabindex: '-1' })
     this.contesto = new Lungo('gr-contesto', (si) => { this.b.aperto = si })
     this.corpo = el('div', { class: 'gr-corpo' })
     this.voce = el('p', { class: 'g-nascosto', role: 'status' })
-    this.el = el('div', { class: 'gr' + (libera ? ' libera' : '') }, libera ? null : el('div', { class: 'gr-chiede' }, this.passi, this.domanda, this.contesto.el), this.corpo, this.voce)
+    this.el = el('div', { class: 'gr' + (libera ? ' libera' : '') }, libera ? null : el('div', { class: 'gr-chiede' }, this.passi, this.voceItem, this.domanda, this.contesto.el), this.corpo, this.voce)
   }
   /** `sparita`: non aspetta più, ma c'è un testo scritto: si legge e si copia, non si manda. */
   mostra(r, lingua, { ora = Date.now(), sparita = false, scarta = null } = {}) {
@@ -211,6 +212,10 @@ export class Risposta {
     const domanda = frase(q?.testo) || (NON_TITOLI.test(frase(r.titolo)) ? frase(r.contesto) : frase(r.titolo)) || t.tipi[r.tipo] || ''
     if (!this.libera) {
       scrivi(this.domanda, domanda)
+      // The item the answer is for, with its number and its whole title: the same two the message carries.
+      const voce = frase(r.item?.titolo)
+      this.voceItem.hidden = !voce || voce === domanda
+      scrivi(this.voceItem, voce ? [numero(r.item.numero), voce].filter((x) => x !== null).join(' · ') : '')
       const resto = []
       for (const s of [frase(r.titolo), frase(r.contesto)]) if (s && !NON_TITOLI.test(s) && !domanda.includes(s) && !resto.some((x) => x.includes(s))) resto.push(s)
       if (resto.length === 2 && resto[1].startsWith(resto[0].replace(/…$/, ''))) resto.shift()
@@ -222,7 +227,7 @@ export class Risposta {
     this.chat = this.ricevuta || r.destino
     this.nome = r.modo === 'scelta' ? corto(this.ricevuta?.nome) : corto(r.chi)
     this.presa = numero(r.ferma) === null ? '' : T.nonPresa(t.durata(this.ora - r.ferma), this.nome)
-    const firma = this.impronta(), quale = JSON.stringify([chiaveBozza(r), b.firma, qi, this.sparita]), altra = this.quale !== quale
+    const firma = this.impronta(), quale = JSON.stringify([chiaveBozza(r), b.firma, r.item?.impronta, qi, this.sparita]), altra = this.quale !== quale
     // La domanda sotto il puntatore è cambiata: il secondo clic di un doppio clic non deve rispondere a quella nuova.
     // The same when it has just appeared, or come back: the click was meant for what was there before.
     if (altra || !this.pagina) { this.pagina = {}; this.fermaFino = Date.now() + 400; this.quale = quale }
